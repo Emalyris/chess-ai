@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# macOS
+.DS_Store
+
+# Big / generated files — these get created by running the scripts,
+# no need to store them in Git. Delete this whole section if you WANT
+# to check in your trained model and game history.
+data/games/*.json
+data/pgn_exported/*.pgn
+plots/*.png
+*.log
+
+# Keep the folders themselves even though their contents are ignored
+!data/games/.gitkeep
+!plots/.gitkeep

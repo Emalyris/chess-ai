@@ -1,0 +1,88 @@
+<!-- ─────────────────────────────────────────────────────────────
+WHAT THIS FILE DOES:
+A second page (separate from the main play screen) where you pick which
+players — the practice engine, and every checkpoint in models/ — should
+face off, set how many games and how the AI should play, and run a REAL
+round-robin tournament. Every game is actually played by app.py using the
+exact same logic as benchmark.py; nothing here is simulated.
+───────────────────────────────────────────────────────────── -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chess Mind — Tournament</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <header class="top-bar">
+    <div class="brand">
+      <span class="brand-mark">&#9819;</span>
+      <h1>Chess Mind — Tournament</h1>
+    </div>
+    <div class="controls">
+      <a href="/review" class="btn btn-ghost">Review</a>
+      <a href="/" class="btn btn-ghost">&larr; Back to Play</a>
+    </div>
+  </header>
+
+  <main class="tournament-layout">
+
+    <section class="panel">
+      <div class="panel-heading"><h2>Choose Players</h2></div>
+      <p class="panel-hint">Pick at least 2. Anything unchecked sits this tournament out.</p>
+      <ul class="player-checklist" id="player-checklist"></ul>
+    </section>
+
+    <section class="panel">
+      <div class="panel-heading"><h2>Settings</h2></div>
+
+      <label class="control full-width">
+        <span>Games per pairing</span>
+        <input type="number" id="games-per-pairing" value="4" min="1" max="20" />
+      </label>
+      <label class="control full-width">
+        <span>Max plies per game</span>
+        <input type="number" id="max-plies" value="120" min="20" max="400" />
+      </label>
+      <label class="control full-width">
+        <span>AI style</span>
+        <select id="tournament-style">
+          <option value="solid">Solid</option>
+          <option value="balanced" selected>Balanced</option>
+          <option value="creative">Creative</option>
+          <option value="deep_think">Deep Think (MCTS, slower)</option>
+        </select>
+      </label>
+
+      <button id="run-tournament-btn" class="btn btn-brass full-width">Run Tournament</button>
+      <p class="status-line" id="tournament-status"></p>
+    </section>
+
+    <section class="panel live-game-panel" id="live-game-panel" hidden>
+      <div class="panel-heading">
+        <h2 id="live-game-heading">Live Game</h2>
+      </div>
+      <div class="live-game-body">
+        <div class="board-wrap live-board-wrap">
+          <div class="board" id="live-board"></div>
+        </div>
+        <ul class="move-ticker" id="move-ticker"></ul>
+      </div>
+    </section>
+
+    <section class="panel results-panel" id="results-panel" hidden>
+      <div class="panel-heading"><h2>Scoreboard</h2></div>
+      <table class="results-table" id="results-table"></table>
+      <img id="results-chart" class="results-chart" alt="Tournament results chart" />
+    </section>
+
+  </main>
+
+  <script src="tournament.js"></script>
+</body>
+</html>

@@ -1,0 +1,413 @@
+{
+  "players": [
+    "chess_model_balanced.pt",
+    "chess_model_nano.pt",
+    "chess_model_nano_finetuned.pt",
+    "chess_model_strong.pt",
+    "my_finetuned_model.pt",
+    "engine"
+  ],
+  "style": "balanced",
+  "games_per_pairing": 4,
+  "max_plies": 120,
+  "stats": {
+    "chess_model_balanced.pt": {
+      "wins": 5,
+      "draws": 11,
+      "losses": 4,
+      "games": 20
+    },
+    "chess_model_nano.pt": {
+      "wins": 2,
+      "draws": 11,
+      "losses": 7,
+      "games": 20
+    },
+    "chess_model_nano_finetuned.pt": {
+      "wins": 2,
+      "draws": 9,
+      "losses": 9,
+      "games": 20
+    },
+    "chess_model_strong.pt": {
+      "wins": 0,
+      "draws": 16,
+      "losses": 4,
+      "games": 20
+    },
+    "my_finetuned_model.pt": {
+      "wins": 1,
+      "draws": 16,
+      "losses": 3,
+      "games": 20
+    },
+    "engine": {
+      "wins": 17,
+      "draws": 3,
+      "losses": 0,
+      "games": 20
+    }
+  },
+  "head_to_head": [
+    {
+      "white": "Balanced",
+      "black": "Nano",
+      "result": "1-0",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Nano",
+      "black": "Balanced",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "Balanced",
+      "black": "Nano",
+      "result": "1-0",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Nano",
+      "black": "Balanced",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "Balanced",
+      "black": "Nano Finetuned",
+      "result": "1-0",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Nano Finetuned",
+      "black": "Balanced",
+      "result": "1-0",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Balanced",
+      "black": "Nano Finetuned",
+      "result": "1-0",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Nano Finetuned",
+      "black": "Balanced",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "Balanced",
+      "black": "Strong",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "Strong",
+      "black": "Balanced",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "Balanced",
+      "black": "Strong",
+      "result": "1-0",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Strong",
+      "black": "Balanced",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "Balanced",
+      "black": "My Finetuned Model",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "My Finetuned Model",
+      "black": "Balanced",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "Balanced",
+      "black": "My Finetuned Model",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "My Finetuned Model",
+      "black": "Balanced",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "Balanced",
+      "black": "Practice Engine",
+      "result": "0-1",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Practice Engine",
+      "black": "Balanced",
+      "result": "1-0",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Balanced",
+      "black": "Practice Engine",
+      "result": "1/2-1/2",
+      "reason": "Threefold Repetition"
+    },
+    {
+      "white": "Practice Engine",
+      "black": "Balanced",
+      "result": "1-0",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Nano",
+      "black": "Nano Finetuned",
+      "result": "1-0",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Nano Finetuned",
+      "black": "Nano",
+      "result": "1-0",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Nano",
+      "black": "Nano Finetuned",
+      "result": "1-0",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Nano Finetuned",
+      "black": "Nano",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "Nano",
+      "black": "Strong",
+      "result": "1/2-1/2",
+      "reason": "Threefold Repetition"
+    },
+    {
+      "white": "Strong",
+      "black": "Nano",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "Nano",
+      "black": "Strong",
+      "result": "1/2-1/2",
+      "reason": "Threefold Repetition"
+    },
+    {
+      "white": "Strong",
+      "black": "Nano",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "Nano",
+      "black": "My Finetuned Model",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "My Finetuned Model",
+      "black": "Nano",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "Nano",
+      "black": "My Finetuned Model",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "My Finetuned Model",
+      "black": "Nano",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "Nano",
+      "black": "Practice Engine",
+      "result": "0-1",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Practice Engine",
+      "black": "Nano",
+      "result": "1-0",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Nano",
+      "black": "Practice Engine",
+      "result": "0-1",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Practice Engine",
+      "black": "Nano",
+      "result": "1-0",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Nano Finetuned",
+      "black": "Strong",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "Strong",
+      "black": "Nano Finetuned",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "Nano Finetuned",
+      "black": "Strong",
+      "result": "1/2-1/2",
+      "reason": "Threefold Repetition"
+    },
+    {
+      "white": "Strong",
+      "black": "Nano Finetuned",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "Nano Finetuned",
+      "black": "My Finetuned Model",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "My Finetuned Model",
+      "black": "Nano Finetuned",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "Nano Finetuned",
+      "black": "My Finetuned Model",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "My Finetuned Model",
+      "black": "Nano Finetuned",
+      "result": "1-0",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Nano Finetuned",
+      "black": "Practice Engine",
+      "result": "0-1",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Practice Engine",
+      "black": "Nano Finetuned",
+      "result": "1-0",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Nano Finetuned",
+      "black": "Practice Engine",
+      "result": "0-1",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Practice Engine",
+      "black": "Nano Finetuned",
+      "result": "1-0",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Strong",
+      "black": "My Finetuned Model",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "My Finetuned Model",
+      "black": "Strong",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "Strong",
+      "black": "My Finetuned Model",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "My Finetuned Model",
+      "black": "Strong",
+      "result": "1/2-1/2",
+      "reason": "Move limit reached"
+    },
+    {
+      "white": "Strong",
+      "black": "Practice Engine",
+      "result": "0-1",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Practice Engine",
+      "black": "Strong",
+      "result": "1-0",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Strong",
+      "black": "Practice Engine",
+      "result": "0-1",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Practice Engine",
+      "black": "Strong",
+      "result": "1/2-1/2",
+      "reason": "Threefold Repetition"
+    },
+    {
+      "white": "My Finetuned Model",
+      "black": "Practice Engine",
+      "result": "0-1",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "Practice Engine",
+      "black": "My Finetuned Model",
+      "result": "1-0",
+      "reason": "Checkmate"
+    },
+    {
+      "white": "My Finetuned Model",
+      "black": "Practice Engine",
+      "result": "1/2-1/2",
+      "reason": "Threefold Repetition"
+    },
+    {
+      "white": "Practice Engine",
+      "black": "My Finetuned Model",
+      "result": "1-0",
+      "reason": "Checkmate"
+    }
+  ]
+}

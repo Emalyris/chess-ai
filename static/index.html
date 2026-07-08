@@ -1,0 +1,134 @@
+<!-- ─────────────────────────────────────────────────────────────
+WHAT THIS FILE DOES:
+This is the web page you actually see and click on. It just holds the
+"skeleton" of the app — the board grid, the buttons, the scoresheet.
+All the colors and fonts live in style.css, and all the "what happens
+when I click a square" logic lives in script.js.
+
+Both sides of the board (White and Black) get their own dropdown, and
+each can independently be set to "Human" or an AI — that one idea is
+what makes both "play against the computer" AND "watch two of your own
+trained models play each other" work from the same page.
+───────────────────────────────────────────────────────────── -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chess Mind — Play, Learn, Review</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <header class="top-bar">
+    <div class="brand">
+      <span class="brand-mark">&#9819;</span>
+      <h1>Chess Mind</h1>
+    </div>
+
+    <div class="controls">
+      <label class="control">
+        <span>White</span>
+        <select id="white-select"></select>
+      </label>
+      <label class="control">
+        <span>Black</span>
+        <select id="black-select"></select>
+      </label>
+      <label class="control">
+        <span>AI style</span>
+        <select id="style-select">
+          <option value="solid">Solid</option>
+          <option value="balanced" selected>Balanced</option>
+          <option value="creative">Creative</option>
+          <option value="deep_think">Deep Think (slower, looks ahead)</option>
+        </select>
+      </label>
+      <label class="control checkbox-control">
+        <span>&nbsp;</span>
+        <span class="checkbox-row">
+          <input type="checkbox" id="thinking-toggle" checked />
+          <span>Show AI thinking</span>
+        </span>
+      </label>
+      <button id="new-game-btn" class="btn btn-brass">New Game</button>
+      <a href="/tournament" class="btn btn-ghost">Tournament</a>
+      <a href="/review" class="btn btn-ghost">Review</a>
+      <button id="autoplay-btn" class="btn btn-ghost" hidden>Pause Auto-Play</button>
+      <button id="step-btn" class="btn btn-ghost" hidden>Play Next AI Move</button>
+      <button id="flip-btn" class="btn btn-ghost">Flip Board</button>
+      <button id="resign-btn" class="btn btn-ghost">Resign</button>
+      <button id="shutdown-btn" class="btn btn-danger" title="Stops the local server (same as Ctrl+C in the terminal)">Shut Down Server</button>
+    </div>
+  </header>
+
+  <main class="layout">
+
+    <section class="board-column">
+      <div class="tray" id="tray-top" aria-label="Pieces captured by Black"></div>
+
+      <div class="board-frame">
+        <div class="board-wrap">
+          <div class="board" id="board"></div>
+          <svg class="arrow-layer" id="arrow-layer"></svg>
+        </div>
+      </div>
+
+      <div class="tray" id="tray-bottom" aria-label="Pieces captured by White"></div>
+
+      <p class="status-line" id="status-line">Choose an opponent for each side, then press "New Game".</p>
+    </section>
+
+    <aside class="side-column">
+
+      <div class="panel scoresheet-panel">
+        <div class="panel-heading">
+          <h2>Scoresheet</h2>
+        </div>
+        <ol class="scoresheet" id="scoresheet"></ol>
+      </div>
+
+      <div class="panel analyze-panel">
+        <div class="panel-heading">
+          <h2>Analyze Position</h2>
+          <button id="analyze-btn" class="btn btn-brass-outline">Show top moves</button>
+        </div>
+        <ul class="candidate-list" id="candidate-list">
+          <li class="empty-hint">Click "Show top moves" any time it's your turn to see what the engine recommends and why — great for learning as you play.</li>
+        </ul>
+      </div>
+
+      <div class="panel history-panel">
+        <div class="panel-heading">
+          <h2>Past Games</h2>
+          <button id="refresh-history-btn" class="btn btn-ghost">Refresh</button>
+        </div>
+        <ul class="history-list" id="history-list"></ul>
+      </div>
+
+    </aside>
+  </main>
+
+  <!-- Promotion choice pops up here whenever a pawn reaches the far row -->
+  <div class="modal-overlay" id="promotion-modal" hidden>
+    <div class="modal">
+      <h3>Choose a promotion</h3>
+      <p>Your pawn reached the final row — what should it become?</p>
+      <div class="promotion-choices" id="promotion-choices">
+        <button class="promo-choice" data-piece="q">&#9819;<span>Queen</span></button>
+        <button class="promo-choice" data-piece="r">&#9814;<span>Rook</span></button>
+        <button class="promo-choice" data-piece="b">&#9815;<span>Bishop</span></button>
+        <button class="promo-choice" data-piece="n">&#9816;<span>Knight</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Capture / check / checkmate pop-ups stack up here -->
+  <div class="toast-stack" id="toast-stack"></div>
+
+  <script src="script.js"></script>
+</body>
+</html>

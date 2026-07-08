@@ -1,0 +1,68 @@
+<!-- ─────────────────────────────────────────────────────────────
+WHAT THIS FILE DOES:
+A third page: pick any saved game from the list, then step through it
+move by move (or jump straight to any move) to review what happened —
+the board, captures, checks, and checkmate all update as you step.
+───────────────────────────────────────────────────────────── -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chess Mind — Review</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <header class="top-bar">
+    <div class="brand">
+      <span class="brand-mark">&#9819;</span>
+      <h1>Chess Mind — Review</h1>
+    </div>
+    <div class="controls">
+      <a href="/tournament" class="btn btn-ghost">Tournament</a>
+      <a href="/" class="btn btn-ghost">&larr; Back to Play</a>
+    </div>
+  </header>
+
+  <main class="layout">
+
+    <section class="board-column">
+      <div class="board-frame">
+        <div class="board-wrap">
+          <div class="board" id="board"></div>
+        </div>
+      </div>
+
+      <div class="review-controls">
+        <button id="first-btn" class="btn btn-ghost" title="First move">&laquo;</button>
+        <button id="prev-btn" class="btn btn-ghost" title="Previous move">&lsaquo; Prev</button>
+        <input type="range" id="ply-slider" min="0" max="0" value="0" />
+        <button id="next-btn" class="btn btn-ghost" title="Next move">Next &rsaquo;</button>
+        <button id="last-btn" class="btn btn-ghost" title="Last move">&raquo;</button>
+        <button id="autoplay-review-btn" class="btn btn-brass-outline">Auto-Play</button>
+      </div>
+
+      <p class="status-line" id="review-status">Pick a game from the list to begin.</p>
+    </section>
+
+    <aside class="side-column">
+      <div class="panel">
+        <div class="panel-heading"><h2>Saved Games</h2></div>
+        <ul class="history-list" id="games-list"></ul>
+      </div>
+
+      <div class="panel scoresheet-panel">
+        <div class="panel-heading"><h2>Moves</h2></div>
+        <ol class="scoresheet" id="review-scoresheet"></ol>
+      </div>
+    </aside>
+
+  </main>
+
+  <script src="review.js"></script>
+</body>
+</html>

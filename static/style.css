@@ -1,0 +1,664 @@
+/* ─────────────────────────────────────────────────────────────
+WHAT THIS FILE DOES:
+All the visual design lives here — colors, fonts, spacing, and the look
+of the board, panels, and pop-ups. Nothing in here decides WHAT happens
+when you click something (that's script.js); this file only decides
+what things LOOK like.
+───────────────────────────────────────────────────────────── */
+
+:root {
+  /* The palette: an antique wooden chess set under warm lamp light. */
+  --espresso: #1b1410;       /* page background */
+  --panel: #241a13;          /* card / panel background */
+  --panel-line: #3a2c20;     /* subtle borders inside panels */
+  --walnut: #6b4a34;         /* dark squares */
+  --parchment: #ead9b8;      /* light squares */
+  --brass: #c9a24b;          /* primary accent — buttons, highlights, rules */
+  --brass-dim: #8a7038;      /* muted brass for secondary text */
+  --sienna: #b5482f;         /* capture / danger accent */
+  --sage: #7f9b6e;           /* good-move / success accent */
+  --verdigris: #6f9c96;      /* Black's thinking-arrow color (White's is brass) */
+  --ivory: #f2ead9;          /* primary text on dark backgrounds */
+  --ivory-muted: #a89a86;    /* secondary text */
+
+  --font-display: "Fraunces", Georgia, serif;
+  --font-body: "Inter", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: radial-gradient(ellipse at top, #241a13 0%, var(--espresso) 60%);
+  color: var(--ivory);
+  font-family: var(--font-body);
+  min-height: 100vh;
+}
+
+/* ── Top bar ─────────────────────────────────────────────── */
+
+.top-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.25rem 2rem;
+  border-bottom: 1px solid var(--panel-line);
+}
+
+.brand { display: flex; align-items: center; gap: 0.6rem; }
+.brand-mark { font-size: 2rem; color: var(--brass); }
+.brand h1 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.6rem;
+  letter-spacing: 0.02em;
+  margin: 0;
+}
+
+.controls { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; }
+
+.control {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--ivory-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.control select {
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  color: var(--ivory);
+  padding: 0.5rem 0.6rem;
+  border-radius: 6px;
+  font-family: var(--font-body);
+  font-size: 0.9rem;
+}
+
+.checkbox-control { justify-content: flex-end; }
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 0.85rem;
+  color: var(--ivory);
+  padding: 0.5rem 0;
+}
+.checkbox-row input { accent-color: var(--brass); width: 16px; height: 16px; cursor: pointer; }
+
+.btn {
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: 0.85rem;
+  padding: 0.6rem 1.1rem;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: transform 0.08s ease, filter 0.15s ease;
+}
+.btn:hover { filter: brightness(1.1); }
+.btn:active { transform: translateY(1px); }
+
+.btn-brass { background: var(--brass); color: #241a13; }
+.btn-brass-outline { background: transparent; border-color: var(--brass-dim); color: var(--brass); }
+.btn-ghost { background: transparent; border-color: var(--panel-line); color: var(--ivory-muted); }
+.btn-danger { background: transparent; border-color: var(--sienna); color: var(--sienna); }
+.btn-danger:hover { background: var(--sienna); color: var(--ivory); }
+
+.shutdown-screen {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  background: var(--espresso);
+  text-align: center;
+  padding: 2rem;
+}
+.shutdown-screen h1 {
+  font-family: var(--font-display);
+  color: var(--brass);
+  font-size: 1.8rem;
+  margin: 0;
+}
+.shutdown-screen p { color: var(--ivory-muted); max-width: 360px; }
+.shutdown-screen code {
+  font-family: var(--font-mono);
+  background: var(--panel);
+  padding: 0.2rem 0.5rem;
+  border-radius: 4px;
+  color: var(--ivory);
+}
+
+/* ── Layout ──────────────────────────────────────────────── */
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(320px, 640px) minmax(280px, 380px);
+  gap: 2rem;
+  padding: 2rem;
+  justify-content: center;
+  align-items: start;
+}
+
+.board-column { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; }
+
+/* ── Tournament page ─────────────────────────────────────── */
+
+.tournament-layout {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1.5rem;
+  padding: 2rem;
+  max-width: 1200px;
+  margin: 0 auto;
+  align-items: start;
+}
+
+.panel-hint { color: var(--ivory-muted); font-size: 0.85rem; margin: 0 0 0.75rem; }
+
+.player-checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.player-check {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.player-check input { accent-color: var(--brass); width: 16px; height: 16px; cursor: pointer; }
+
+.control.full-width {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.75rem;
+  color: var(--ivory-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 0.9rem;
+}
+.control.full-width input,
+.control.full-width select {
+  background: var(--espresso);
+  border: 1px solid var(--panel-line);
+  color: var(--ivory);
+  padding: 0.5rem 0.6rem;
+  border-radius: 6px;
+  font-family: var(--font-body);
+  font-size: 0.9rem;
+}
+
+.results-panel { grid-column: 1 / -1; }
+.live-game-panel { grid-column: 1 / -1; }
+
+.live-game-body {
+  display: flex;
+  gap: 1.5rem;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.live-board-wrap .board {
+  grid-template-columns: repeat(8, minmax(28px, 42px));
+  grid-template-rows: repeat(8, minmax(28px, 42px));
+}
+.live-board-wrap .square { font-size: clamp(1.1rem, 2.5vw, 1.7rem); }
+
+.move-ticker {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1;
+  min-width: 220px;
+  max-height: 320px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+.ticker-line {
+  padding: 0.3rem 0.4rem;
+  border-bottom: 1px dashed var(--panel-line);
+  color: var(--ivory-muted);
+  animation: toast-in 0.25s ease-out;
+}
+.ticker-line.game-marker { color: var(--brass); font-weight: 700; border-bottom: 1px solid var(--brass); }
+.ticker-line.game-result { color: var(--sage); font-style: italic; }
+
+.results-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  margin-bottom: 1rem;
+}
+.results-table th {
+  text-align: left;
+  color: var(--brass);
+  border-bottom: 2px solid var(--brass);
+  padding: 0.5rem;
+}
+.results-table td {
+  padding: 0.5rem;
+  border-bottom: 1px dashed var(--panel-line);
+}
+
+.results-chart {
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--panel-line);
+}
+
+/* ── Review page ─────────────────────────────────────────── */
+
+.review-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  max-width: 520px;
+}
+.review-controls input[type="range"] {
+  flex: 1;
+  accent-color: var(--brass);
+}
+
+.move-link { cursor: pointer; }
+.move-link:hover { color: var(--brass); }
+.move-link.current-move { background: rgba(201, 162, 75, 0.25); border-radius: 4px; color: var(--brass); font-weight: 700; padding: 0 0.2rem; }
+
+/* ── Captured piece trays ───────────────────────────────── */
+
+.tray {
+  min-height: 2rem;
+  width: 100%;
+  display: flex;
+  gap: 0.3rem;
+  font-size: 1.4rem;
+  color: var(--ivory-muted);
+}
+
+/* ── The board itself ───────────────────────────────────── */
+
+.board-frame {
+  padding: 14px;
+  background: linear-gradient(160deg, #7a5a3e, #4a3322);
+  border-radius: 10px;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.45), inset 0 0 0 2px var(--brass);
+  position: relative;
+}
+
+/* The four brass "pins" in the corners of the frame — the signature detail. */
+.board-frame::before,
+.board-frame::after {
+  content: "";
+  position: absolute;
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--brass);
+  box-shadow: 0 0 0 2px #241a13;
+}
+.board-frame::before { top: 8px; left: 8px; }
+.board-frame::after { bottom: 8px; right: 8px; }
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(38px, 64px));
+  grid-template-rows: repeat(8, minmax(38px, 64px));
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+/* Wraps the board so the arrow overlay can sit exactly on top of it. */
+.board-wrap { position: relative; display: inline-block; line-height: 0; }
+
+.arrow-layer {
+  position: absolute;
+  top: 0; left: 0;
+  pointer-events: none;
+}
+
+.arrow-head-white { fill: var(--brass); }
+.arrow-head-black { fill: var(--verdigris); }
+
+.thought-arrow {
+  stroke-linecap: round;
+  fill: none;
+}
+/* White's thinking arrows stay warm brass/gold; Black's are a cool
+   verdigris teal — so in AI-vs-AI mode (or against a human) you can
+   always tell whose idea an arrow belongs to at a glance. */
+.arrow-layer.side-white .thought-arrow { stroke: var(--brass); }
+.arrow-layer.side-black .thought-arrow { stroke: var(--verdigris); }
+
+.arrow-layer.side-white .thought-arrow.rank-0 { filter: drop-shadow(0 0 6px rgba(201, 162, 75, 0.85)); }
+.arrow-layer.side-black .thought-arrow.rank-0 { filter: drop-shadow(0 0 6px rgba(111, 156, 150, 0.85)); }
+.thought-arrow.rank-0 {
+  stroke-width: 7;
+  animation: arrow-pulse 1.3s ease-in-out infinite;
+}
+.thought-arrow.rank-1 { stroke-width: 5; opacity: 0.6; }
+.thought-arrow.rank-2 { stroke-width: 3.5; opacity: 0.4; }
+.thought-arrow.rank-3,
+.thought-arrow.rank-4 { stroke-width: 2.5; opacity: 0.28; }
+
+@keyframes arrow-pulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
+}
+
+.square {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  font-size: clamp(1.6rem, 4vw, 2.6rem);
+  cursor: pointer;
+  user-select: none;
+}
+
+.square.light { background: var(--parchment); }
+.square.dark { background: var(--walnut); }
+
+.square.selected { outline: 3px solid var(--brass); outline-offset: -3px; }
+
+/* Coordinate labels (the small "a b c..." and "8 7 6...") tucked into the
+   corner of the edge squares — colored to stay readable on both square shades. */
+.coord-label {
+  position: absolute;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 600;
+  pointer-events: none;
+}
+.coord-label.rank-label { top: 3px; left: 4px; }
+.coord-label.file-label { bottom: 2px; right: 4px; }
+.square.light .coord-label { color: var(--walnut); }
+.square.dark .coord-label { color: var(--parchment); }
+
+/* When no game has started yet, the board is visible but not clickable,
+   so it's obvious you need to press "New Game" first. */
+.board.inactive { opacity: 0.55; cursor: not-allowed; }
+.board.inactive .square { cursor: not-allowed; }
+
+.square .dot {
+  position: absolute;
+  width: 22%;
+  height: 22%;
+  border-radius: 50%;
+  background: rgba(201, 162, 75, 0.75);
+  pointer-events: none;
+}
+
+.square .ring {
+  position: absolute;
+  inset: 8%;
+  border: 4px solid rgba(181, 72, 47, 0.75);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.square .piece { filter: drop-shadow(0 2px 1px rgba(0, 0, 0, 0.45)); }
+
+/* A WHITE piece is always pure white, a BLACK piece is always pure black —
+   no outline/stroke, on every single square, light or dark. */
+.piece.piece-white {
+  color: #ffffff;
+}
+.piece.piece-black {
+  color: #000000;
+}
+
+/* ── Optional: image-based piece set (instead of unicode glyphs) ────
+   If you'd rather use downloaded piece icons than the built-in unicode
+   glyphs, see the .piece-img rule + the USE_IMAGE_PIECES flag in
+   script.js — this class is what styles each piece <img> once that's on. */
+.piece-img {
+  width: 78%;
+  height: 78%;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 1px rgba(0, 0, 0, 0.45));
+  pointer-events: none;
+}
+
+/* ── Status line under the board ────────────────────────── */
+
+.status-line {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--brass);
+  min-height: 1.2rem;
+  text-align: center;
+}
+
+.status-line.thinking::after {
+  content: "....";
+  display: inline-block;
+  width: 0;
+  overflow: hidden;
+  vertical-align: bottom;
+  animation: thinking-dots 1s steps(4) infinite;
+}
+
+@keyframes thinking-dots {
+  to { width: 1em; }
+}
+
+/* ── Side panels ─────────────────────────────────────────── */
+
+.side-column { display: flex; flex-direction: column; gap: 1.25rem; }
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 10px;
+  padding: 1rem 1.1rem;
+}
+
+.panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 2px solid var(--brass);
+  padding-bottom: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.panel-heading h2 {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 600;
+  margin: 0;
+  letter-spacing: 0.02em;
+}
+
+/* Scoresheet — the signature "hand-ruled ledger" look. */
+
+.scoresheet {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 280px;
+  overflow-y: auto;
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+}
+
+.scoresheet li {
+  display: grid;
+  grid-template-columns: 2rem 1fr 1fr;
+  gap: 0.5rem;
+  padding: 0.3rem 0.2rem;
+  border-bottom: 1px dashed var(--panel-line);
+  color: var(--ivory);
+}
+
+.scoresheet li .move-number { color: var(--brass-dim); }
+
+/* Analyze panel */
+
+.candidate-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+
+.empty-hint { color: var(--ivory-muted); font-size: 0.85rem; line-height: 1.4; }
+
+.candidate-row { display: flex; flex-direction: column; gap: 0.3rem; }
+
+.candidate-row .label {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+
+.candidate-bar-track {
+  height: 6px;
+  background: var(--panel-line);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.candidate-bar-fill { height: 100%; background: var(--brass); }
+
+/* History panel */
+
+.history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; max-height: 200px; overflow-y: auto; }
+
+.history-list li {
+  font-size: 0.8rem;
+  color: var(--ivory-muted);
+  font-family: var(--font-mono);
+  border-bottom: 1px dashed var(--panel-line);
+  padding-bottom: 0.4rem;
+}
+
+/* ── Promotion modal ─────────────────────────────────────── */
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 7, 5, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+}
+
+.modal-overlay[hidden] { display: none; }
+
+.modal {
+  background: var(--panel);
+  border: 1px solid var(--brass);
+  border-radius: 10px;
+  padding: 1.5rem;
+  max-width: 320px;
+  text-align: center;
+}
+
+.modal h3 { font-family: var(--font-display); margin: 0 0 0.5rem; }
+.modal p { color: var(--ivory-muted); font-size: 0.9rem; margin: 0 0 1rem; }
+
+.promotion-choices { display: flex; gap: 0.6rem; justify-content: center; }
+
+.promo-choice {
+  background: var(--espresso);
+  border: 1px solid var(--panel-line);
+  border-radius: 8px;
+  color: var(--brass);
+  font-size: 1.8rem;
+  padding: 0.6rem 0.8rem;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+}
+.promo-choice span { font-size: 0.65rem; color: var(--ivory-muted); text-transform: uppercase; }
+.promo-choice:hover { border-color: var(--brass); }
+
+/* ── Toast pop-ups (captures / checks / promotions) ─────── */
+
+.toast-stack {
+  position: fixed;
+  top: 1.5rem;
+  right: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  z-index: 60;
+}
+
+.toast {
+  background: var(--panel);
+  border-left: 4px solid var(--brass);
+  border-radius: 6px;
+  padding: 0.7rem 1rem;
+  font-size: 0.85rem;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+  animation: toast-in 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+  max-width: 300px;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.toast-icon { font-size: 1.1rem; line-height: 1; flex-shrink: 0; }
+
+.toast.leaving { animation: toast-out 0.3s ease-in forwards; }
+
+.toast.capture { border-left-color: var(--sienna); }
+.toast.promotion { border-left-color: var(--brass); }
+.toast.check { border-left-color: var(--sage); }
+.toast.checkmate { border-left-color: var(--sienna); font-weight: 700; box-shadow: 0 0 24px rgba(181, 72, 47, 0.5), 0 10px 25px rgba(0, 0, 0, 0.4); }
+.toast.info { border-left-color: var(--brass-dim); }
+
+@keyframes toast-in {
+  from { transform: translateX(30px) scale(0.9); opacity: 0; }
+  to { transform: translateX(0) scale(1); opacity: 1; }
+}
+
+@keyframes toast-out {
+  from { transform: translateX(0) scale(1); opacity: 1; }
+  to { transform: translateX(30px) scale(0.9); opacity: 0; }
+}
+
+/* ── Responsive: stack the columns on narrow screens ────── */
+
+@media (max-width: 880px) {
+  .layout { grid-template-columns: 1fr; }
+}
+
+/* ── Respect reduced-motion preferences ─────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  .toast { animation: none; }
+  .btn { transition: none; }
+  .thought-arrow.rank-0 { animation: none; }
+  .status-line.thinking::after { animation: none; content: "..."; width: auto; }
+}
+
+/* ── Visible keyboard focus everywhere ──────────────────── */
+
+:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}

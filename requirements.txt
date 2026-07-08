@@ -1,0 +1,21 @@
+# Core machine learning stack (versions pinned exactly as requested)
+torch==2.2.2
+transformers==4.57.6
+tokenizers==0.22.2
+accelerate==1.10.1
+numpy==1.26.4
+
+# Chess rules engine — legal move generation, check/checkmate detection,
+# PGN reading/writing. There is no good reason to hand-write these rules
+# from scratch, so the project leans on this well-tested library instead.
+chess==1.11.2
+
+# Web app backend
+flask==3.1.3
+
+# Terminal UI (play.py) and training charts (train.py)
+rich==15.0.0
+matplotlib
+
+# Used by python-chess and general HTTP needs
+requests==2.32.5
