@@ -48,10 +48,27 @@ def evaluate_board(board: chess.Board) -> float:
         score += piece_score if piece.color == chess.WHITE else -piece_score
 
     # Mobility: having more safe moves available is generally a good sign.
-    mobility = len(list(board.legal_moves))
+    mobility = board.legal_moves.count()
     score += mobility if board.turn == chess.WHITE else -mobility
 
     return score / 100.0  # convert "points" into friendlier "pawns" units
+
+
+MATE_SCORE = 1000.0  # bigger than any material count, in "pawns"
+
+
+def _ordered_moves(board: chess.Board):
+    """
+    Tries captures first (biggest victim first), then the other moves.
+    Good moves found early let alpha-beta skip far more branches, so the
+    same search finishes several times faster.
+    """
+    def priority(move):
+        if board.is_capture(move):
+            victim = board.piece_at(move.to_square)
+            return 10 + (PIECE_VALUES[victim.piece_type] // 100 if victim else 1)
+        return 1 if move.promotion else 0
+    return sorted(board.legal_moves, key=priority, reverse=True)
 
 
 def _negamax(board: chess.Board, depth: int, alpha: float, beta: float) -> float:
@@ -60,13 +77,20 @@ def _negamax(board: chess.Board, depth: int, alpha: float, beta: float) -> float
     best move, to get a much smarter score than just looking at the
     current position. "Alpha-beta pruning" is a shortcut that skips
     branches that can't possibly change the answer, so it stays fast.
+
+    Checkmate scores include how much depth was LEFT when the mate was
+    found. A mate found sooner has more depth left, so it scores higher:
+    the engine (and every model it teaches) now prefers the FASTEST mate,
+    and the slowest way to get mated when it is losing.
     """
+    if board.is_checkmate():
+        return -(MATE_SCORE + depth)
     if depth == 0 or board.is_game_over():
         sign = 1 if board.turn == chess.WHITE else -1
         return sign * evaluate_board(board)
 
     best_score = float("-inf")
-    for move in board.legal_moves:
+    for move in _ordered_moves(board):
         board.push(move)
         score = -_negamax(board, depth - 1, -beta, -alpha)
         board.pop()
@@ -77,16 +101,28 @@ def _negamax(board: chess.Board, depth: int, alpha: float, beta: float) -> float
     return best_score
 
 
+def is_mate_score(score: float) -> bool:
+    """True when a search score means 'forced checkmate' rather than a material count."""
+    return abs(score) >= MATE_SCORE
+
+
 def choose_best_move(board: chess.Board, depth: int = 2) -> chess.Move:
     """Picks the engine's best move by trying every legal move `depth` steps deep."""
-    best_move, best_score = None, float("-inf")
-    for move in board.legal_moves:
+    best_move, _score = choose_best_move_with_score(board, depth)
+    return best_move
+
+
+def choose_best_move_with_score(board: chess.Board, depth: int = 2):
+    """Same as choose_best_move, but also returns the score (used for teaching)."""
+    best_move, best_score, alpha = None, float("-inf"), float("-inf")
+    for move in _ordered_moves(board):
         board.push(move)
-        score = -_negamax(board, depth - 1, float("-inf"), float("inf"))
+        score = -_negamax(board, depth - 1, float("-inf"), -alpha)
         board.pop()
         if score > best_score:
             best_score, best_move = score, move
-    return best_move
+        alpha = max(alpha, score)
+    return best_move, best_score
 
 
 def rank_candidate_moves(board: chess.Board, depth: int = 2, top_n: int = 5):
@@ -96,7 +132,7 @@ def rank_candidate_moves(board: chess.Board, depth: int = 2, top_n: int = 5):
     a few good options instead of just the single best one.
     """
     scored_moves = []
-    for move in board.legal_moves:
+    for move in _ordered_moves(board):
         board.push(move)
         score = -_negamax(board, depth - 1, float("-inf"), float("inf"))
         board.pop()

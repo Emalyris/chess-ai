@@ -13,6 +13,9 @@ venv/
 data/games/*.json
 data/pgn_exported/*.pgn
 plots/*.png
+# The training cache (data_cache.py) is ~145 MB — over GitHub's 100 MB file limit.
+# Rebuild it any time with: python data_cache.py
+models/game_cache.pt
 *.log
 
 # Keep the folders themselves even though their contents are ignored

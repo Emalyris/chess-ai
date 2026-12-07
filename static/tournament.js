@@ -76,6 +76,7 @@ function renderLiveBoard(fen) {
       const isLight = (row + col) % 2 === 0;
       const squareEl = document.createElement("div");
       squareEl.className = `square ${isLight ? "light" : "dark"}`;
+      squareEl.dataset.square = "abcdefgh"[col] + (8 - row); // lets board-effects.js find the king
       if (piece) {
         const isWhitePiece = piece === piece.toUpperCase();
         const pieceSpan = document.createElement("span");
@@ -156,13 +157,18 @@ function runTournament() {
   source.addEventListener("game_start", (event) => {
     const data = JSON.parse(event.data);
     liveGameHeading.textContent = `Game ${data.game_index} of ${data.total_games} — ${data.white} (White) vs ${data.black} (Black)`;
+    BoardFX.clear(liveBoardEl.parentElement);
     renderLiveBoard("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
     addTickerLine(`\u25B6 Game ${data.game_index}: ${data.white} vs ${data.black}`, "game-marker");
   });
 
   source.addEventListener("move", (event) => {
     const data = JSON.parse(event.data);
+    const wrapEl = liveBoardEl.parentElement;
+    BoardFX.clear(wrapEl);
     renderLiveBoard(data.fen);
+    const kind = data.is_checkmate ? "mate" : data.is_check ? "check" : "none";
+    BoardFX.show(wrapEl, data.fen, kind, { winnerName: data.mover, autoHideMs: 2600 });
     addTickerLine(`${data.mover}: ${data.san}`);
   });
 

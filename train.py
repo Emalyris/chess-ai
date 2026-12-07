@@ -1,194 +1,154 @@
 # ─────────────────────────────────────────────────────────────────
 # WHAT THIS FILE DOES:
-# This is the "practice session" — it shows the neural network thousands
-# of real chess moves and, bit by bit, adjusts its internal numbers so
-# its guesses get closer to what actually happened in those games.
+# The "practice session". The model reads real master games and, step by
+# step, adjusts its numbers so its guesses get closer to the real moves.
 #
-# Run it from a terminal like this:
-#   python train.py --epochs 5
+# What makes this version FAST (see train_helpers.py for the tools):
+#   - reads the game cache (data_cache.py), not slow PGN text, every run
+#   - 16-bit maths on GPU/TPU, fused attention (model.py), tidy batches
+#   - a --time-budget so a Colab session never ends before you save
 #
-# It uses `accelerate` so the exact same code works whether you're on a
-# plain CPU, an Nvidia GPU, or Apple Silicon — it detects the hardware
-# and adapts automatically. It uses `rich` to print a live, readable
-# progress bar instead of a wall of text, and `matplotlib` to draw a
-# graph of the loss (how wrong the model is) going down over time.
+# What makes it learn to WIN FAST: every move carries a weight from
+# data_cache.py (winners, short wins and mating moves count most).
+#
+#   python train.py --preset strong --time-budget 90
+#   python train.py --resume models/chess_model_strong.pt --epochs 2 --lr 1e-4
 # ─────────────────────────────────────────────────────────────────
 
 import argparse
+import functools
 import os
+import time
 
 import torch
-import torch.nn as nn
+import torch.nn.functional as F
 from torch.utils.data import DataLoader
 from accelerate import Accelerator
 from rich.console import Console
-from rich.progress import Progress, BarColumn, TextColumn, TimeRemainingColumn
-from rich.table import Table
-import matplotlib
-matplotlib.use("Agg")  # draw graphs to a file instead of trying to pop up a window
-import matplotlib.pyplot as plt
 
-from config import PATHS, TRAIN_CFG, MODEL_PRESETS, get_model_preset
+from config import PATHS, TRAIN_CFG, MODEL_PRESETS, ModelConfig, get_model_preset
 from vocab import MoveVocab
 from model import ChessTransformer, save_checkpoint
-from dataset import ChessMoveDataset, collate_batch
+from dataset import CachedGameDataset, collate_batch, load_or_build_cache
+from train_helpers import (LengthGroupedBatches, cosine_schedule, pick_precision, tpu_is_available,
+                           top1_accuracy, weighted_policy_loss)
 
 console = Console()
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Train the chess-playing neural network.")
-    parser.add_argument("--epochs", type=int, default=TRAIN_CFG.epochs, help="How many full passes over the data.")
-    parser.add_argument("--batch-size", type=int, default=TRAIN_CFG.batch_size)
-    parser.add_argument("--lr", type=float, default=TRAIN_CFG.learning_rate)
-    parser.add_argument("--resume", type=str, default=None, help="Path to a checkpoint to continue training from.")
-    parser.add_argument(
-        "--preset", type=str, default="balanced", choices=list(MODEL_PRESETS.keys()),
-        help="Which brain size to train — 'nano' (fast, light), 'balanced' (default), or 'strong' (slow, deep). "
-             "Train a few different presets to get genuinely different opponents for AI-vs-AI mode.",
-    )
-    parser.add_argument(
-        "--out", type=str, default=None,
-        help="Checkpoint filename to save as (defaults to chess_model_<preset>.pt).",
-    )
-    return parser.parse_args()
+    p = argparse.ArgumentParser(description="Train the chess network (fast, weighted toward quick wins).")
+    p.add_argument("--preset", default="balanced", choices=list(MODEL_PRESETS.keys()))
+    p.add_argument("--epochs", type=int, default=TRAIN_CFG.epochs)
+    p.add_argument("--batch-size", type=int, default=128)
+    p.add_argument("--lr", type=float, default=6e-4)
+    p.add_argument("--time-budget", type=float, default=0, help="Stop and save after this many minutes (0 = no limit).")
+    p.add_argument("--resume", default=None, help="Continue from this checkpoint (keeps ITS brain size).")
+    p.add_argument("--cache", default=os.path.join(PATHS.models_dir, "game_cache.pt"))
+    p.add_argument("--out", default=None, help="Checkpoint filename (default chess_model_<preset>.pt).")
+    p.add_argument("--compile", action="store_true", help="torch.compile on GPU: faster steps, ~1-2 min warm-up.")
+    p.add_argument("--workers", type=int, default=2, help="Background loader processes.")
+    return p.parse_args()
 
 
-def run_one_epoch(model, loader, optimizer, accelerator, vocab, epoch_num, total_epochs, progress, task_id):
-    """Shows the model every batch once, and updates its weights after each one."""
+def build_model(args, vocab):
+    """New model from a preset, or the saved model (and its own size) when resuming."""
+    if args.resume:
+        saved = torch.load(args.resume, map_location="cpu", weights_only=False)
+        model = ChessTransformer(ModelConfig(**saved["config"]))
+        model.load_state_dict(saved["model_state"])
+        console.print(f"[yellow]Resuming from {args.resume}[/yellow]")
+        return model
+    cfg = get_model_preset(args.preset)
+    cfg.vocab_size = len(vocab)
+    return ChessTransformer(cfg)
+
+
+@torch.no_grad()
+def evaluate(model, loader, max_batches=100):
+    """Checks the model on held-out games: weighted loss and top-1 move accuracy."""
+    model.eval()
+    total_loss, batches, correct, counted = 0.0, 0, 0, 0
+    for inputs, targets, mask, weights, value_index, value_targets in loader:
+        logits, _ = model(inputs, attention_mask=mask, value_index=value_index)
+        total_loss += weighted_policy_loss(logits, targets, weights).item()
+        hit, seen = top1_accuracy(logits, targets, weights)
+        correct, counted, batches = correct + hit, counted + seen, batches + 1
+        if batches >= max_batches:
+            break
     model.train()
-    policy_loss_fn = nn.CrossEntropyLoss(ignore_index=vocab.pad_id)
-    running_policy_loss, running_value_loss, step_count = 0.0, 0.0, 0
-
-    for step, (inputs, targets, mask, value_targets) in enumerate(loader):
-        with accelerator.accumulate(model):
-            policy_logits, value = model(inputs, attention_mask=mask)
-
-            # Policy loss: "how wrong was the model about which move comes next?"
-            # We reshape so every position in every game is judged individually.
-            policy_loss = policy_loss_fn(
-                policy_logits.reshape(-1, policy_logits.size(-1)),
-                targets.reshape(-1),
-            )
-
-            # Value loss: "how wrong was the model's who's-winning guess?"
-            # value_targets comes from dataset.py — the REAL outcome of that
-            # game, from the perspective of whoever was about to move at
-            # each position. This is what makes the value head (and
-            # therefore MCTS, see mcts.py) worth trusting.
-            value_loss = nn.functional.mse_loss(value, value_targets)
-
-            loss = policy_loss + TRAIN_CFG.value_loss_weight * value_loss
-
-            accelerator.backward(loss)
-            accelerator.clip_grad_norm_(model.parameters(), TRAIN_CFG.grad_clip)
-            optimizer.step()
-            optimizer.zero_grad()
-
-        running_policy_loss += policy_loss.item()
-        running_value_loss += value_loss.item()
-        step_count += 1
-
-        if step % TRAIN_CFG.log_every == 0:
-            progress.update(
-                task_id,
-                advance=TRAIN_CFG.log_every,
-                description=f"[cyan]Epoch {epoch_num}/{total_epochs} — "
-                             f"policy loss {running_policy_loss/step_count:.3f}, "
-                             f"value loss {running_value_loss/step_count:.3f}",
-            )
-
-    return running_policy_loss / max(step_count, 1), running_value_loss / max(step_count, 1)
-
-
-def plot_losses(history: dict, save_path: str):
-    """Draws a simple line chart of the losses over each epoch and saves it as an image."""
-    plt.figure(figsize=(8, 5))
-    plt.plot(history["epoch"], history["policy_loss"], marker="o", label="Policy loss (move prediction)")
-    plt.plot(history["epoch"], history["value_loss"], marker="o", label="Value loss (position evaluation)")
-    plt.xlabel("Epoch")
-    plt.ylabel("Loss (lower is better)")
-    plt.title("Chess Model Training Progress")
-    plt.legend()
-    plt.grid(alpha=0.3)
-    plt.tight_layout()
-    plt.savefig(save_path)
-    console.print(f"[green]Saved loss chart to {save_path}[/green]")
+    return total_loss / max(batches, 1), 100.0 * correct / max(counted, 1)
 
 
 def main():
     args = parse_args()
     PATHS.make_folders()
-
-    console.rule(f"[bold gold1]\u265E  Chess Neural Network — Training ({args.preset} preset)  \u265E")
+    started = time.time()
+    on_tpu = tpu_is_available()
+    accelerator = Accelerator(mixed_precision=pick_precision())
 
     vocab = MoveVocab(PATHS.vocab_file)
-    model_cfg = get_model_preset(args.preset)
-    model_cfg.vocab_size = len(vocab)  # keep the model in sync with the real move dictionary
+    model = build_model(args, vocab)
+    block = model.cfg.block_size
+    cache = load_or_build_cache(args.cache)
+    train_set, val_set = CachedGameDataset(cache, block, "train"), CachedGameDataset(cache, block, "val")
 
-    dataset = ChessMoveDataset(PATHS.pgn_dir, PATHS.games_dir, vocab, model_cfg.block_size, TRAIN_CFG.max_games_from_pgn)
-    loader = DataLoader(
-        dataset, batch_size=args.batch_size, shuffle=True,
-        collate_fn=lambda batch: collate_batch(batch, vocab.pad_id),
-    )
+    # TPU: one fixed shape. GPU/CPU: tidy length groups, padded to multiples of 16.
+    collate = functools.partial(collate_batch, pad_id=vocab.pad_id, fixed_length=block if on_tpu else None,
+                                max_length=block)
+    loader_opts = dict(collate_fn=collate, num_workers=args.workers, pin_memory=torch.cuda.is_available())
+    if on_tpu:
+        train_loader = DataLoader(train_set, batch_size=args.batch_size, shuffle=True, drop_last=True, **loader_opts)
+    else:
+        train_loader = DataLoader(train_set, batch_sampler=LengthGroupedBatches(train_set.lengths, args.batch_size), **loader_opts)
+    val_loader = DataLoader(val_set, batch_size=args.batch_size, drop_last=on_tpu, **loader_opts)
 
-    accelerator = Accelerator()
-    model = ChessTransformer(model_cfg)
+    fused = torch.cuda.is_available()  # one fused GPU kernel for the whole optimizer step
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=TRAIN_CFG.weight_decay,
+                                  betas=(0.9, 0.95), fused=fused)
+    scheduler = cosine_schedule(optimizer, total_steps=len(train_loader) * args.epochs)
+    if args.compile and torch.cuda.is_available():
+        model = torch.compile(model, dynamic=True)
+    model, optimizer, train_loader, val_loader, scheduler = accelerator.prepare(
+        model, optimizer, train_loader, val_loader, scheduler)
 
-    if args.resume and os.path.exists(args.resume):
-        console.print(f"[yellow]\u21BB Resuming from checkpoint: {args.resume}[/yellow]")
-        checkpoint = torch.load(args.resume, map_location="cpu", weights_only=False)
-        model.load_state_dict(checkpoint["model_state"])
+    out_name = args.out or f"chess_model_{args.preset}.pt"
+    out_path = os.path.join(PATHS.models_dir, out_name)
+    console.print(f"[bold]Device[/bold] {accelerator.device} | precision {accelerator.mixed_precision} | "
+                  f"{len(train_set):,} train slices, {len(val_set):,} val | block {block} | batch {args.batch_size}")
 
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=TRAIN_CFG.weight_decay)
-    model, optimizer, loader = accelerator.prepare(model, optimizer, loader)
+    step, out_of_time = 0, False
+    for epoch in range(1, args.epochs + 1):
+        for inputs, targets, mask, weights, value_index, value_targets in train_loader:
+            logits, value = model(inputs, attention_mask=mask, value_index=value_index)
+            policy_loss = weighted_policy_loss(logits, targets, weights)
+            value_loss = F.mse_loss(value.float(), value_targets)
+            loss = policy_loss + TRAIN_CFG.value_loss_weight * value_loss
+            accelerator.backward(loss)
+            accelerator.clip_grad_norm_(model.parameters(), TRAIN_CFG.grad_clip)
+            optimizer.step()
+            scheduler.step()
+            optimizer.zero_grad(set_to_none=True)
+            step += 1
 
-    summary_table = Table(title="\u2699  Training Setup", title_style="bold gold1")
-    summary_table.add_column("Setting", style="bright_black")
-    summary_table.add_column("Value", style="bold white")
-    summary_table.add_row("Preset", args.preset)
-    summary_table.add_row("Device", str(accelerator.device))
-    summary_table.add_row("Training games (chunks)", str(len(dataset)))
-    summary_table.add_row("Vocabulary size", str(len(vocab)))
-    summary_table.add_row("Model parameters", f"{model.num_parameters():,}" if hasattr(model, "num_parameters") else "n/a")
-    summary_table.add_row("Epochs", str(args.epochs))
-    summary_table.add_row("Batch size", str(args.batch_size))
-    console.print(summary_table)
+            if step % 100 == 0:
+                minutes = (time.time() - started) / 60
+                console.print(f"epoch {epoch} step {step}/{len(train_loader) * args.epochs} | "
+                              f"policy {policy_loss.item():.3f} value {value_loss.item():.3f} | {minutes:.1f} min")
+            if args.time_budget and (time.time() - started) / 60 > args.time_budget:
+                out_of_time = True
+                break
 
-    history = {"epoch": [], "policy_loss": [], "value_loss": []}
-    checkpoint_name = args.out or f"chess_model_{args.preset}.pt"
-    checkpoint_path = os.path.join(PATHS.models_dir, checkpoint_name)
+        val_loss, val_acc = evaluate(model, val_loader)
+        save_checkpoint(accelerator.unwrap_model(model), out_path,
+                        extra={"epoch": epoch, "val_loss": val_loss, "val_top1": val_acc})
+        console.print(f"[green]Epoch {epoch}: held-out loss {val_loss:.3f}, top-1 accuracy {val_acc:.1f}% "
+                      f"-> saved {out_path}[/green]")
+        if out_of_time:
+            console.print("[yellow]Time budget reached — stopped early and saved.[/yellow]")
+            break
 
-    with Progress(
-        TextColumn("[progress.description]{task.description}"),
-        BarColumn(),
-        TimeRemainingColumn(),
-        console=console,
-    ) as progress:
-        for epoch in range(1, args.epochs + 1):
-            task_id = progress.add_task(f"\u265F Epoch {epoch}/{args.epochs}", total=len(loader))
-            policy_loss, value_loss = run_one_epoch(
-                model, loader, optimizer, accelerator, vocab, epoch, args.epochs, progress, task_id
-            )
-            history["epoch"].append(epoch)
-            history["policy_loss"].append(policy_loss)
-            history["value_loss"].append(value_loss)
-
-            unwrapped_model = accelerator.unwrap_model(model)
-            save_checkpoint(unwrapped_model, checkpoint_path)
-            console.print(f"[green]\u2713 Checkpoint saved -> {checkpoint_path}[/green]")
-
-    plot_path = os.path.join(PATHS.plots_dir, f"training_loss_{args.preset}.png")
-    plot_losses(history, plot_path)
-    console.rule(f"[bold gold1]\u265B  Training complete — {checkpoint_name} is ready to play  \u265B")
-    console.print(
-        f"[bold]Play it right now:[/bold] [cyan]python play.py --model models/{checkpoint_name}[/cyan]\n"
-        "[bold]Tip:[/bold] this starter run used only a handful of sample games. "
-        "Drop real .pgn files (e.g. exported from lichess.org) into data/pgn/ and "
-        "re-run this script for a genuinely strong player — see the README's "
-        "'Making it stronger' section. Try training a couple of different --preset "
-        "options too, then set them against each other in the web app's AI vs AI mode!"
-    )
+    console.rule(f"[bold gold1]Done in {(time.time() - started) / 60:.1f} min — {out_name}")
 
 
 if __name__ == "__main__":
