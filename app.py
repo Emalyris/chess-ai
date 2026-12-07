@@ -225,7 +225,8 @@ def static_files(filename):
 @app.route("/api/models")
 def list_models():
     """Tells the browser what opponents (or 'human') are available to pick from for each side."""
-    checkpoints = [os.path.basename(p) for p in glob.glob(os.path.join(PATHS.models_dir, "*.pt"))]
+    checkpoints = [os.path.basename(p) for p in glob.glob(os.path.join(PATHS.models_dir, "*.pt"))
+                   if os.path.basename(p) != "game_cache.pt"]  # training data, not a player
     options = [
         {"id": "human", "label": "Human (you play this side)"},
         {"id": "engine", "label": "Practice Engine (always ready, no training needed)"},

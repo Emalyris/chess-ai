@@ -25,6 +25,7 @@ const state = {
   legalDestinations: {},
   autoPlay: true,
   aiTurnInFlight: false, // guards against two AI-move chains running at once
+  kingAlert: "none",     // "check" / "mate" / "none" — keeps the king's glow after the board redraws
 };
 
 const PIECE_GLYPHS = {
@@ -49,6 +50,7 @@ const TOAST_ICONS = { capture: "\u2694\uFE0F", promotion: "\u265B", check: "\u26
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 const boardEl = document.getElementById("board");
+const boardWrapEl = boardEl.parentElement; // check/checkmate effects (board-effects.js) sit on this
 const arrowLayerEl = document.getElementById("arrow-layer");
 const statusEl = document.getElementById("status-line");
 const scoresheetEl = document.getElementById("scoresheet");
@@ -151,6 +153,8 @@ function renderBoard() {
     }
   }
   boardEl.classList.toggle("inactive", !state.gameId || state.isGameOver);
+  // Re-apply the king's red glow (no animation) — the squares were just rebuilt.
+  BoardFX.show(boardWrapEl, state.currentFen, state.kingAlert, { animate: false });
   clearArrows(); // squares just got rebuilt, so any old arrow coordinates are stale
 }
 
@@ -227,8 +231,13 @@ function applyGameState(result) {
   state.isGameOver = result.is_game_over;
   state.toMoveIsHuman = result.to_move_is_human;
   state.toMoveLabel = result.to_move_label;
+  // The LAST move decides whether the king is in check right now.
+  const lastEvent = result.last_events[result.last_events.length - 1];
+  state.kingAlert = lastEvent && lastEvent.is_checkmate ? "mate" : lastEvent && lastEvent.is_check ? "check" : "none";
+  BoardFX.clear(boardWrapEl);
   clearSelection();
   renderBoard();
+  if (lastEvent) BoardFX.show(boardWrapEl, state.currentFen, state.kingAlert, { winnerName: lastEvent.mover });
   renderScoresheet(result.move_history_san);
   renderTrays(result.captured_by_white, result.captured_by_black);
   updateAutoplayControls();

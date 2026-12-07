@@ -80,16 +80,76 @@ def model_move_distribution(model, vocab: MoveVocab, board: chess.Board, device:
     return ranked
 
 
+def find_mate_in_one(board: chess.Board):
+    """Returns a move that checkmates right now, or None. The quickest possible win."""
+    for move in board.legal_moves:
+        board.push(move)
+        is_mate = board.is_checkmate()
+        board.pop()
+        if is_mate:
+            return move
+    return None
+
+
+def _sample_from(ranked, style) -> chess.Move:
+    """Rolls the dice among the model's top_k moves, sharpened or softened by temperature."""
+    top_moves = ranked[:max(1, min(style.top_k, len(ranked)))]
+    scores = torch.tensor([prob for _move, prob in top_moves])
+    reweighted = torch.softmax(torch.log(scores + 1e-9) / max(style.temperature, 1e-6), dim=-1)
+    return top_moves[torch.multinomial(reweighted, 1).item()][0]
+
+
+def _repeats_position(board: chess.Board, move: chess.Move) -> bool:
+    """True if this move brings back a position seen before (a step toward a repetition draw)."""
+    board.push(move)
+    repeated = board.is_repetition(2)
+    board.pop()
+    return repeated
+
+
+def _guarded_choice(model, vocab, board, device, style) -> chess.Move:
+    """
+    The model chooses, the engine only says NO. A short engine search
+    scores every legal move; any move clearly worse than the best one
+    (by more than guard_margin pawns) is thrown out as a blunder. The
+    model then picks its favourite among what is left. If the search
+    sees a forced checkmate, we play the fastest one straight away.
+    Like a student answering, with a teacher who only stops silly mistakes.
+    """
+    import engine  # imported here so ai_player stays light when guarding is off
+    scored = engine.rank_candidate_moves(board, depth=style.guard_depth, top_n=10_000)
+    best_move, best_score = scored[0]
+    if engine.is_mate_score(best_score) and best_score > 0:
+        return best_move
+    safe_moves = {move for move, score in scored if score >= best_score - style.guard_margin}
+    if best_score > -0.5:
+        # Not losing? Then don't settle for a draw by repeating moves — play on for the win.
+        fresh_moves = {move for move in safe_moves if not _repeats_position(board, move)}
+        safe_moves = fresh_moves or safe_moves
+    ranked = [(m, p) for m, p in model_move_distribution(model, vocab, board, device) if m in safe_moves]
+    return _sample_from(ranked, style) if ranked else best_move
+
+
 def model_choose_move(model, vocab: MoveVocab, board: chess.Board, device: torch.device, play_style=None) -> chess.Move:
     """
     Picks the neural network's actual move. `play_style` controls its
     "personality" (see config.PLAY_STYLE_PRESETS):
       - low temperature/top_k plays it safe and sticks to its favorite
       - higher values make it more willing to gamble on a riskier-looking option
+      - take_mate_in_one: never miss a checkmate that is right there
+      - guard_depth > 0: a short engine look-ahead vetoes blunders
       - a positive `mcts_simulations` switches it to genuine look-ahead
         search instead of a one-shot guess (see mcts.py)
     """
     style = play_style or PLAY_CFG
+
+    if getattr(style, "take_mate_in_one", False):
+        mate = find_mate_in_one(board)
+        if mate is not None:
+            return mate
+
+    if getattr(style, "guard_depth", 0) > 0:
+        return _guarded_choice(model, vocab, board, device, style)
 
     if getattr(style, "mcts_simulations", 0) > 0:
         from mcts import mcts_search  # imported here to avoid a circular import at startup
@@ -98,11 +158,4 @@ def model_choose_move(model, vocab: MoveVocab, board: chess.Board, device: torch
             return move
         # Fall through to the plain policy if MCTS somehow found nothing (shouldn't happen).
 
-    ranked = model_move_distribution(model, vocab, board, device)
-    k = min(style.top_k, len(ranked))
-    top_moves = ranked[:k]
-    # Re-weight just the shortlist by temperature, then roll the dice among them.
-    scores = torch.tensor([prob for _move, prob in top_moves])
-    reweighted = torch.softmax(torch.log(scores + 1e-9) / max(style.temperature, 1e-6), dim=-1)
-    chosen_index = torch.multinomial(reweighted, 1).item()
-    return top_moves[chosen_index][0]
+    return _sample_from(model_move_distribution(model, vocab, board, device), style)

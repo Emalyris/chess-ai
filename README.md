@@ -15,6 +15,7 @@
 
 ## Contents
 
+- [What's new in version 2.0.0](#whats-new-in-version-200--faster-training-models-that-win-fast)
 - [What's actually in the box](#whats-actually-in-the-box)
 - [Features](#features)
 - [How it actually thinks](#how-it-actually-thinks-the-short-honest-version)
@@ -27,10 +28,83 @@
 - [Exporting your games to PGN](#exporting-your-games-to-pgn)
 - [Fine-tuning a model against the practice engine](#fine-tuning-a-model-against-the-practice-engine)
 - [Making it stronger](#making-it-stronger)
-- [Training a heavy model on Google Colab](#training-a-heavy-model-on-google-colab-free-gpu)
+- [Training on Google Colab (GPU or TPU)](#training-on-google-colab-gpu-or-tpu)
 - [Where your data lives](#where-your-data-lives)
 - [Credits & licenses](#credits--licenses)
 - [Push this project to GitHub](#push-this-project-to-github)
+
+---
+
+## What's new in version 2.0.0 — faster training, models that win fast
+
+The practice engine was beating every model. Version 2.0.0 fixes the causes one by one.
+
+### 1. The models saw only 1% of the games
+`data/pgn/` holds about **413,000 master games**. The old `config.py` stopped after the first 5,000, in alphabetical file order.
+Now **every** game is used.
+
+### 2. Reading games was slow, every run
+`data_cache.py` reads all games **once**, on all CPU cores, and saves them as numbers in `models/game_cache.pt` (about 145 MB).
+After that, training loads the games in **under a second**.
+Measured here on 2 CPU cores: 413,077 games in about 8.5 minutes, one time only.
+
+### 3. Every move counted the same, even the loser's mistakes
+A model copies what it reads, so we now grade the moves like a teacher:
+
+| Move | Weight |
+|---|---|
+| Played by the **winner** | 1.0 × speed bonus |
+| Played by the **loser** | 0.25 |
+| In a **draw** | 0.3 |
+| Speed bonus | `80 ÷ game length in plies`, kept between 0.6 and 2.0 (short wins count up to 2×) |
+| Winner's last 10 plies before **checkmate** | × 2 extra |
+
+A "ply" is one half-move (one player's turn). 16,361 of the games end in checkmate, so the model sees many real finishes.
+All the numbers are in `WeightRules` in `data_cache.py`. Change them there.
+
+### 4. Training was slower than it needed to be
+`train.py` and `train_helpers.py` now use:
+- **16-bit numbers** on a GPU or TPU (bf16 on A100/L4/TPU, fp16 on the free T4). This is about 2× faster and uses half the memory.
+- **Fused attention** (`sdpa`) in `model.py`. The answer is the same, but faster. Old checkpoints load unchanged.
+- **Length-grouped batches.** Games of similar length go in the same batch, so little time is lost on padding.
+- **Warm-up and cosine learning rate.** The learning rate starts gently, then glides down.
+- **`--time-budget` minutes.** Training stops and **saves** before a Colab session ends.
+- **A held-out test.** 1% of games are never trained on. Each epoch prints the top-1 accuracy on them: an honest score.
+
+### 5. The value head only learned to judge finished games
+The "who is winning?" question is now asked at a **random** point in each game, not only at the end. MCTS (the `deep_think` style) needs good answers in the middle of a game.
+
+### 6. The engine did not prefer a quick mate
+`engine.py` gave every checkmate the same score, so a mate in 3 looked as good as a mate in 1.
+Now a mate found sooner scores higher. The engine, and every model it teaches, takes the **fastest** mate.
+The search also tries captures first, which makes it about 3.6× faster at depth 3 (measured: 1.1 s against 4.0 s on 12 positions).
+
+### 7. New play style: Guarded
+The model chooses the move, and a short engine look-ahead only says **no** to blunders:
+1. If any move checkmates **now**, play it (all styles do this).
+2. If the look-ahead sees a forced mate, play the **fastest** one.
+3. Throw out moves more than 0.8 pawns worse than the best move.
+4. When not losing, do not repeat positions, so it plays on for the win.
+5. From the moves that are left, play the model's favourite.
+
+### 8. Check and checkmate animations
+- **Check:** the king's square glows and pulses red, the king shakes, and a brass "Check" plaque drops in.
+- **Checkmate:** the king topples over, the board dims, and a card shows the winner and **how many moves** the win took.
+
+They work on the play board, the review board, and the live tournament board (`static/board-effects.js` and `static/board-effects.css`). If your computer asks for reduced motion, they stay still.
+
+### What was checked for 2.0.0
+**Checked** (on a 2-core cloud computer, CPU only):
+- The cache builds from all 413,077 games (8.4 minutes, 16,361 checkmates found).
+- `train.py` trains `nano` from scratch (14.1% held-out top-1 after 3 minutes) and continues `chess_model_colab_strong.pt` (22.2% held-out top-1).
+- `finetune.py` runs a full round. `benchmark.py --vs-engine` runs.
+- `chess_model_strong.pt` against the engine in 2 games: `balanced` lost both; `guarded` won 1 (checkmate in 69 plies) and lost 1. Two games is far too few to judge strength. Use the Colab benchmark for a real number.
+- The check and checkmate animations, in Chrome, on the play and review pages.
+
+**NOT checked:**
+- Training on a real GPU or TPU, and the speed there. The TPU path was not run at all.
+- The Colab notebook itself, from start to end (each command in it was run here, one by one).
+- The tournament page animation in a live tournament (the server sends the check data; the board code was tested on the play page).
 
 ---
 
@@ -143,8 +217,12 @@ the model's own probabilities, not a separate guess.
 | `train.py` | The training script — run this to teach a model preset from real games |
 | `benchmark.py` | Standalone tournament tool — pits all your checkpoints (and the engine) against each other and saves a combined results chart |
 | `pgn_export.py` | Standalone tool — turns every saved game into standard PGN files for use outside this project |
+| `data_cache.py` | Reads every PGN game once (on all CPU cores), gives each move a win-fast weight, saves `models/game_cache.pt` |
+| `train_helpers.py` | Speed tools for training: 16-bit maths choice, length-grouped batches, learning-rate schedule, weighted loss |
+| `lichess_filter.py` | Streams a Lichess monthly file and keeps only strong, decisive games |
+| `static/board-effects.js` / `.css` | Check and checkmate animations, shared by the play, review and tournament boards |
 | `finetune.py` | Standalone tool — fine-tunes an existing checkpoint using the practice engine as a live teacher |
-| `Train_On_Colab.ipynb` | Notebook to train a heavier model on Google Colab's free GPU, then download the checkpoint |
+| `Train_On_Colab.ipynb` | Fast Colab training (GPU or TPU): cache on Drive, time-budget training, fine-tuning, benchmark, download |
 | `mcts.py` | Optional look-ahead search (Monte-Carlo Tree Search) guided by the model's own policy and value — used by the "Deep Think" style |
 | `play.py` | Play a full game against the AI right in your terminal |
 | `app.py` | The Flask web server behind the browser app — also runs AI-vs-AI games, the tournament page (including live streaming), the review page, and the "thinking" endpoint |
@@ -227,22 +305,30 @@ the slider, or "Auto-Play" to watch it unfold move by move.
 
 ## Training the model
 
+**Step A — build the game cache (one time only):**
 ```bash
-python train.py --epochs 5
+python data_cache.py --workers 4
 ```
-This reads every `.pgn` file in `data/pgn/` (a handful of famous short
-games are included as a starter) plus any games you've saved by playing,
-trains the model, prints live progress in your terminal, saves a
-checkpoint to `models/chess_model_balanced.pt` after every epoch, and
-saves a loss graph to `plots/training_loss_balanced.png`.
+This step reads every `.pgn` file in `data/pgn/`, plus the games you saved by playing. It gives each move its win-fast weight, then saves `models/game_cache.pt`.
+Run it again after you add new `.pgn` files. (`train.py` builds the cache by itself if it does not exist.)
+
+**Step B — train:**
+```bash
+python train.py --preset strong --epochs 3 --time-budget 90
+```
 
 Useful flags:
 ```bash
-python train.py --preset nano --epochs 5             # small & fast
-python train.py --preset strong --epochs 20 --lr 0.0003   # bigger & slower
-python train.py --resume models/chess_model_balanced.pt --epochs 5   # keep training an existing checkpoint
-python train.py --out my_model.pt                     # choose your own checkpoint filename
+python train.py --preset nano --epochs 1                                # small and fast
+python train.py --resume models/chess_model_colab_strong.pt --lr 3e-4   # continue an existing model (keeps its size)
+python train.py --batch-size 64                                         # use less memory
+python train.py --compile                                               # GPU only: faster steps after a 1–2 minute warm-up
+python train.py --out my_model.pt                                       # choose the checkpoint filename
 ```
+
+**CAUTION:** training on 413,000 games on a laptop CPU is slow. A test here on 2 CPU cores did about 170 steps per minute for `nano`. Use Colab for `balanced` and `strong` (see below).
+
+**Add strong online games:** `lichess_filter.py` streams one month of Lichess games and keeps only strong, decisive games. The Colab notebook has a ready-made cell for it.
 
 ---
 
@@ -270,6 +356,10 @@ play time, no retraining needed:
 | `solid` | Plays it safe, sticks to its favorite move almost always |
 | `balanced` | A healthy mix of confident and exploratory |
 | `creative` | Far more willing to gamble on an unusual-looking move |
+| `deep_think` | Looks ahead with MCTS (slower) |
+| `guarded` | The model chooses; a short engine look-ahead vetoes blunders, takes the fastest mate, and avoids draws by repetition |
+
+Every style plays a mate in one when it sees one (`take_mate_in_one` in `config.py`).
 
 Mix and match: a `strong`-preset model set to `creative` style plays very
 differently from a `nano`-preset model set to `solid` style, even before
@@ -296,10 +386,15 @@ alongside it with the full head-to-head details if you want to dig deeper.
 
 Useful flags:
 ```bash
-python benchmark.py --games-per-pairing 6 --max-plies 150   # more, longer games (slower, more reliable)
-python benchmark.py --style deep_think                       # benchmark with MCTS turned on
+python benchmark.py --vs-engine                              # each model plays only the engine (much faster)
+python benchmark.py --vs-engine --style guarded              # test the Guarded style
+python benchmark.py --vs-engine --models chess_model_strong.pt my_model.pt
+python benchmark.py --games-per-pairing 6 --max-plies 200    # more, longer games (slower, more reliable)
+python benchmark.py --engine-depth 3                         # a stronger engine opponent
 python benchmark.py --no-engine                              # only compare your own trained models
 ```
+The table also shows **Plies/win** (half-moves per win; lower = finishes faster) and **Mates** (wins by checkmate).
+
 Run it after every training session to build a little history of how your
 models are progressing.
 
@@ -323,7 +418,7 @@ python pgn_export.py --output-dir somewhere_else
 Turns everything in `data/games/` into standard PGN, written to
 `data/pgn_exported/` — open it in lichess.org's "import game" tool,
 ChessBase, or any other chess software. This folder is intentionally kept
-separate from `data/pgn/`: `train.py` already reads `data/games/` directly
+separate from `data/pgn/`: `data_cache.py` already reads `data/games/` directly
 when building its training set, so if these exports also landed in
 `data/pgn/`, every game would be counted twice. Copy files across
 manually if you ever want to deliberately weight certain games more.
@@ -332,78 +427,53 @@ manually if you ever want to deliberately weight certain games more.
 
 ## Fine-tuning a model against the practice engine
 
-Already have a trained checkpoint and want it to play more like the
-(much stronger) practice engine, without downloading any new game data?
-
 ```bash
-python finetune.py --base-model models/chess_model_balanced.pt
+python finetune.py --base-model models/chess_model_strong.pt --rounds 3
 ```
 
-Here's what actually happens: your model plays a batch of games against
-itself, choosing its own moves as usual. At every position along the
-way, before moving on, the practice engine is asked what it would have
-played there instead — and that becomes the "correct" answer for that
-exact position. The model is then fine-tuned to agree with the engine
-at every one of those spots. Because the model visits positions it
-would actually reach (including its own mistakes), the engine's
-corrections land exactly where they're most useful — a well-known
-technique called DAgger (Dataset Aggregation).
+This uses a method called **DAgger**. Each round has three steps:
+1. **Play.** The model plays games. Half of them are against the engine (the opponent it must beat), half against itself. Every position it reaches is written down, mistakes included.
+2. **Mark.** The engine finds the best move in every one of those positions. This runs on **all CPU cores** at the same time.
+3. **Learn.** The model trains to agree with the engine. Positions where the engine found a **forced checkmate** count 3×, so the model learns to finish games.
 
-The result is saved as a new checkpoint (`<base name>_finetuned.pt` by
-default) — your original file is never overwritten, so you can always
-compare the two with `benchmark.py`.
+The next round plays with the improved model, finds its **new** mistakes, and adds them to the pile.
+The old version played only against itself, in one round. It could learn one trick and repeat it: the old `my_finetuned_model.pt` plays Qh5 99% of the time after 1.e4 e5.
+
+The result is saved as `<base name>_finetuned.pt`. Your original file is never overwritten.
 
 Useful flags:
 ```bash
-python finetune.py --base-model models/chess_model_balanced.pt --num-games 80 --engine-depth 3
-python finetune.py --base-model models/chess_model_balanced.pt --out my_v2.pt --epochs 5
+python finetune.py --base-model models/chess_model_strong.pt --games-per-round 80 --engine-depth 3
+python finetune.py --base-model models/chess_model_strong.pt --play-style guarded --out my_v2.pt
+python finetune.py --base-model models/chess_model_strong.pt --workers 8     # more CPU cores = faster marking
 ```
-Raise `--engine-depth` for a stronger (but slower) teacher, and
-`--num-games` for more (but slower to collect) teaching positions.
 
 ---
 
 ## Making it stronger
 
-The included demo models only ever saw 5 games — of course they're not
-strong yet. To build a genuinely good player:
-
-1. **Get real training data.** Download a free games archive from the
-   [Lichess open database](https://database.lichess.org/) (millions of
-   real games, filterable by rating) and drop the `.pgn` file(s) into
-   `data/pgn/`.
-2. **Train longer, on a bigger preset.** Try `--preset strong` with more
-   `--epochs`. Bigger models need a GPU (Colab is free) to train in a
-   reasonable amount of time.
-3. **Keep playing it and saving games.** Every game you finish gets saved
-   automatically, and `train.py` automatically folds your saved games
-   back into the next training run.
-4. **Upgrade the fallback engine's search depth** in `engine.py` calls
-   (`depth=2` → `depth=3` or `4`) for a smarter non-neural opponent, at
-   the cost of it thinking a bit longer per move.
-5. **(Advanced, not included)** For AlphaZero-level strength you'd add
-   Monte-Carlo Tree Search on top of the policy/value outputs and train
-   via self-play instead of only human games. `config.py` already has an
-   `mcts_simulations` placeholder waiting for that upgrade if you want to
-   build it — or turn on the `deep_think` style, which already does this.
+1. **Use the full data.** Build the cache (`python data_cache.py`), then train. All 413,000 games are used now.
+2. **Add strong online games.** Use `lichess_filter.py` (or Step 4 of the Colab notebook) to add 2200+ rated, decisive Lichess games.
+3. **Train on a GPU.** Use the `strong` preset, or continue `chess_model_colab_strong.pt`, on Colab.
+4. **Fine-tune against the engine** with `finetune.py --rounds 3` or more.
+5. **Play with the `guarded` style** to add a blunder check on top of the model.
+6. **Next big step (not built yet):** the model reads only the list of moves, not the board. It must work out where every piece is from the moves alone, which costs a lot of training. A model that also reads the board (piece positions as extra input) usually learns much faster. This needs a new model design, so old checkpoints would not load in it.
 
 ---
 
-## Training a heavy model on Google Colab (free GPU)
+## Training on Google Colab (GPU or TPU)
 
-Don't have a GPU on your own machine? `Train_On_Colab.ipynb` trains a
-bigger, stronger model (the `strong` preset) using Colab's free GPU,
-then downloads the finished checkpoint straight to your computer.
+`Train_On_Colab.ipynb` does the whole job in the shortest time:
+1. It detects the GPU or TPU and picks the batch size.
+2. It clones this repository (set `BRANCH` in Step 1).
+3. It saves the game cache and each trained model to **Google Drive**. Later sessions skip the cache step.
+4. It can add strong Lichess games (optional).
+5. It trains with a time budget, fine-tunes against the engine, and benchmarks the old model against the new ones in the `balanced` and `guarded` styles.
+6. It downloads the trained models as one zip.
 
-1. Zip your whole `chess-ai` project folder.
-2. Open [Google Colab](https://colab.research.google.com/), upload
-   `Train_On_Colab.ipynb`, and set **Runtime → Change runtime type → GPU**.
-3. Run the cells from top to bottom — each one explains what it's doing,
-   including how to pull real Lichess training data directly into Colab
-   (rather than uploading a multi-gigabyte file from your own internet
-   connection) and trim it down to a manageable size.
-4. The last cell zips up your trained checkpoint and triggers a normal
-   browser download — drop the result into your local `models/` folder.
+Open [Google Colab](https://colab.research.google.com/), select **File → Open notebook → GitHub**, and paste the repository URL. Or upload `Train_On_Colab.ipynb`.
+
+**TPU note:** the TPU path uses `torch_xla` and pads every batch to one fixed length. It was **not** tested on a real TPU. If it fails, change the runtime to a GPU. The same notebook then works without changes.
 
 ---
 

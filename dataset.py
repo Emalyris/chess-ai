@@ -1,137 +1,108 @@
 # ─────────────────────────────────────────────────────────────────
 # WHAT THIS FILE DOES:
-# train.py needs lots of example games to learn from. This file finds
-# them (from .pgn files you download, plus any games you've played and
-# saved with records.py), turns each game into a list of move-ids using
-# our vocabulary, and serves them up in batches for training — like a
-# teaching assistant handing out worksheets to the model one stack at a time.
+# Hands training examples to train.py, read from the fast cache file
+# that data_cache.py builds (models/game_cache.pt).
 #
-# It also works out a real "value target" for every training example:
-# who actually went on to win THIS game, from the perspective of
-# whoever was about to move at that point. Earlier versions of this
-# file skipped this and just trained the value head toward a constant
-# 0 — which meant the value head never learned anything. That mattered
-# once MCTS came along (see mcts.py), since search quality depends
-# entirely on the value head giving an honest opinion.
+# Each example is a slice of one real game:
+#   - the moves so far (what the model reads)
+#   - the next move at every point (what the model must guess)
+#   - a WEIGHT for every guess (from data_cache.py: winners' moves, short
+#     wins and checkmate finishes count most)
+#   - one random point in the slice where the model must also say
+#     "who is winning here?", graded against how the game really ended
+#
+# Picking a RANDOM point for the "who is winning" question matters. If we
+# always asked at the very end of the game, the model would only learn
+# to judge finished positions — useless for MCTS look-ahead, which asks
+# about positions in the middle of the game.
 # ─────────────────────────────────────────────────────────────────
 
-import glob
 import os
+import random
 
-import chess
-import chess.pgn
 import torch
 from torch.utils.data import Dataset
 
-from vocab import MoveVocab
-from records import GameRecorder
+from config import PATHS
 
 
-def _games_from_pgn_files(pgn_dir: str, max_games: int):
-    """Reads every .pgn file in a folder and yields each game as (moves, result_string)."""
-    games_found = 0
-    for pgn_path in sorted(glob.glob(os.path.join(pgn_dir, "*.pgn"))):
-        with open(pgn_path, encoding="utf-8", errors="ignore") as pgn_file:
-            while games_found < max_games:
-                game = chess.pgn.read_game(pgn_file)
-                if game is None:
-                    break  # reached the end of this file
-                moves = [move.uci() for move in game.mainline_moves()]
-                if len(moves) >= 4:  # skip tiny/aborted games, they teach us nothing useful
-                    yield moves, game.headers.get("Result", "*")
-                    games_found += 1
+def load_or_build_cache(cache_path: str, workers: int = None):
+    """Loads the game cache, or builds it once if it does not exist yet."""
+    if not os.path.exists(cache_path):
+        from data_cache import build_cache, WeightRules
+        print(f"No cache at {cache_path} yet — reading every PGN game once (this happens one time only)...")
+        build_cache(PATHS.pgn_dir, PATHS.games_dir, cache_path, workers or os.cpu_count() or 2, WeightRules())
+    return torch.load(cache_path, weights_only=False)
 
 
-def _games_from_recorded_play(games_dir: str):
-    """Pulls in games you've actually played through play.py or app.py, with their real result."""
-    recorder = GameRecorder(games_dir)
-    for record in recorder.load_all_games():
-        if len(record["moves_uci"]) >= 4:
-            yield record["moves_uci"], record.get("result", "*")
-
-
-def _result_to_value(result_string: str) -> float:
-    """Turns a PGN result like '1-0' into a -1..1 number from White's perspective."""
-    return {"1-0": 1.0, "0-1": -1.0, "1/2-1/2": 0.0}.get(result_string, 0.0)
-
-
-class ChessMoveDataset(Dataset):
+class CachedGameDataset(Dataset):
     """
-    Each training example is: "here are the first N moves of a game,
-    predict move N+1, and also guess who's winning at that point" — where
-    "who's winning" is graded against what actually happened by the end
-    of that real game.
+    Cuts every game into slices that fit the model's memory (block_size).
+    split='train' uses 99% of games, split='val' keeps 1% aside so we can
+    check the model on games it has NEVER seen (an honest test).
     """
 
-    def __init__(self, pgn_dir: str, games_dir: str, vocab: MoveVocab, block_size: int, max_games: int = 5000):
-        self.vocab = vocab
-        self.block_size = block_size
-        self.examples = []  # each item: (list_of_move_ids, value_target)
+    def __init__(self, cache: dict, block_size: int, split: str = "train"):
+        self.tokens = cache["tokens"]
+        self.weights = cache["weights"]
+        self.results = cache["results"]
+        offsets = cache["offsets"].tolist()
+        self.samples = []      # each item: (game_index, start, end) inside the token list
+        self.lengths = []      # slice lengths, used to group similar lengths into one batch
 
-        all_games = list(_games_from_pgn_files(pgn_dir, max_games))
-        all_games += list(_games_from_recorded_play(games_dir))
-
-        for moves, result_string in all_games:
-            result_white_pov = _result_to_value(result_string)
-            num_moves = len(moves)
-            move_ids = [vocab.bos_id] + vocab.encode(moves) + [vocab.eos_id]
-
-            # A game can be longer than the model's memory window, so we
-            # slide a window across it, creating several training examples
-            # from one long game — like cutting a long book into chapters.
-            for start in range(0, max(1, len(move_ids) - 1), block_size):
-                chunk = move_ids[start:start + block_size + 1]
-                if len(chunk) < 4:
-                    continue
-
-                # Figure out whose turn it is right after this chunk's last
-                # input token — White moves on ply 0, 2, 4..., Black on
-                # ply 1, 3, 5..., so the value target needs to flip
-                # depending on who's actually about to move there.
-                last_index_in_game = min(max(start + len(chunk) - 2, 0), num_moves)
-                mover_is_white = (last_index_in_game % 2 == 0)
-                value_target = result_white_pov if mover_is_white else -result_white_pov
-
-                self.examples.append((chunk, value_target))
-
-        if not self.examples:
-            raise ValueError(
-                "No training games were found! Drop some .pgn files into data/pgn/ "
-                "(for example, a game export from lichess.org) and try again."
-            )
+        for game_index in range(len(offsets) - 1):
+            is_val_game = game_index % 100 == 0
+            if is_val_game != (split == "val"):
+                continue
+            game_start, game_end = offsets[game_index], offsets[game_index + 1]
+            for start in range(game_start, game_end - 1, block_size):
+                end = min(start + block_size + 1, game_end)
+                if end - start >= 4:
+                    self.samples.append((game_index, start - game_start, end - game_start))
+                    self.lengths.append(end - start - 1)
+        self.offsets = offsets
 
     def __len__(self):
-        return len(self.examples)
+        return len(self.samples)
 
     def __getitem__(self, idx):
-        chunk, value_target = self.examples[idx]
-        # The model reads all-but-the-last move, and tries to predict all-but-the-first —
-        # a one-step-ahead sliding comparison, the standard way to train a language model.
-        input_ids = chunk[:-1]
-        target_ids = chunk[1:]
-        return (
-            torch.tensor(input_ids, dtype=torch.long),
-            torch.tensor(target_ids, dtype=torch.long),
-            torch.tensor(value_target, dtype=torch.float),
-        )
+        game_index, start, end = self.samples[idx]
+        base = self.offsets[game_index]
+        chunk = self.tokens[base + start: base + end].long()
+        target_weights = self.weights[base + start + 1: base + end].float()
+
+        # Pick one random point to ask "who is winning?". At input position p,
+        # (start + p) moves have been played, so White is to move when it is even.
+        value_index = random.randrange(chunk.size(0) - 1)
+        white_to_move = (start + value_index) % 2 == 0
+        result_white_pov = float(self.results[game_index])
+        value_target = result_white_pov if white_to_move else -result_white_pov
+
+        return chunk[:-1], chunk[1:], target_weights, value_index, value_target
 
 
-def collate_batch(batch, pad_id: int):
+def collate_batch(batch, pad_id: int, pad_multiple: int = 16, fixed_length: int = None, max_length: int = None):
     """
-    Games in a batch aren't all the same length, so we pad the short ones
-    with the <pad> token up to the longest one in the batch — like adding
-    blank pages to shorter notebooks so they all stack evenly.
+    Pads every slice in the batch to the same length, like adding blank
+    pages so notebooks stack evenly. Lengths round up to a multiple of 16
+    (GPUs like round numbers), but never past max_length. On a TPU, fixed_length pads everything to
+    ONE size, because a TPU re-plans its work for every new shape it sees.
     """
-    inputs, targets, value_targets = zip(*batch)
-    max_len = max(x.size(0) for x in inputs)
+    inputs, targets, weights, value_index, value_targets = zip(*batch)
+    longest = max(x.size(0) for x in inputs)
+    length = fixed_length or ((longest + pad_multiple - 1) // pad_multiple) * pad_multiple
+    if max_length:
+        length = min(length, max_length)  # never longer than the model's memory (e.g. 220, not 224)
 
-    padded_inputs = torch.full((len(batch), max_len), pad_id, dtype=torch.long)
-    padded_targets = torch.full((len(batch), max_len), pad_id, dtype=torch.long)
-    attention_mask = torch.zeros((len(batch), max_len), dtype=torch.long)
-
-    for i, (inp, tgt) in enumerate(zip(inputs, targets)):
+    padded_inputs = torch.full((len(batch), length), pad_id, dtype=torch.long)
+    padded_targets = torch.full((len(batch), length), pad_id, dtype=torch.long)
+    padded_weights = torch.zeros((len(batch), length), dtype=torch.float)
+    attention_mask = torch.zeros((len(batch), length), dtype=torch.long)
+    for i, (inp, tgt, wgt) in enumerate(zip(inputs, targets, weights)):
         padded_inputs[i, :inp.size(0)] = inp
         padded_targets[i, :tgt.size(0)] = tgt
+        padded_weights[i, :wgt.size(0)] = wgt
         attention_mask[i, :inp.size(0)] = 1
 
-    return padded_inputs, padded_targets, attention_mask, torch.stack(value_targets)
+    return (padded_inputs, padded_targets, attention_mask, padded_weights,
+            torch.tensor(value_index, dtype=torch.long), torch.tensor(value_targets, dtype=torch.float))

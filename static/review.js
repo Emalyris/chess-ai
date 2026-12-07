@@ -19,6 +19,7 @@ const plySlider = document.getElementById("ply-slider");
 const autoplayBtn = document.getElementById("autoplay-review-btn");
 
 let currentSteps = null;
+let currentGame = null; // names of White and Black, for the checkmate card
 let currentPly = 0;
 let autoplayTimer = null;
 
@@ -51,6 +52,7 @@ function renderBoard(fen) {
       const isLight = (row + col) % 2 === 0;
       const squareEl = document.createElement("div");
       squareEl.className = `square ${isLight ? "light" : "dark"}`;
+      squareEl.dataset.square = "abcdefgh"[col] + (8 - row); // lets board-effects.js find the king
 
       if (piece) {
         const isWhitePiece = piece === piece.toUpperCase();
@@ -101,6 +103,7 @@ async function loadGame(gameId) {
   stopAutoplay();
   const detail = await api(`/api/games/${gameId}`);
   currentSteps = detail.steps;
+  currentGame = detail;
   currentPly = 0;
   plySlider.max = currentSteps.length - 1;
   plySlider.value = 0;
@@ -116,7 +119,12 @@ function goToPly(ply) {
   currentPly = Math.max(0, Math.min(ply, currentSteps.length - 1));
   plySlider.value = currentPly;
   const step = currentSteps[currentPly];
+  const wrapEl = boardEl.parentElement;
+  BoardFX.clear(wrapEl);
   renderBoard(step.fen);
+  // Black to move after a mate means White delivered it, and the other way round.
+  const winnerName = step.fen.split(" ")[1] === "w" ? currentGame.black : currentGame.white;
+  BoardFX.show(wrapEl, step.fen, step.is_checkmate ? "mate" : step.is_check ? "check" : "none", { winnerName });
   highlightCurrentMove();
 
   if (step.san) {

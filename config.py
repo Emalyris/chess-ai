@@ -69,7 +69,6 @@ class TrainConfig:
     value_loss_weight: float = 0.5   # how much the "who's winning" guess matters vs picking the right move
     grad_clip: float = 1.0           # stops any single bad batch from throwing training off a cliff
     log_every: int = 20              # print a progress update every N training steps
-    max_games_from_pgn: int = 5000   # safety cap so a huge PGN file doesn't take forever on a laptop
 
 
 @dataclass
@@ -81,6 +80,9 @@ class PlayConfig:
     min_think_seconds: float = 0.6   # smallest "thinking" pause before the AI plays, purely for feel
     max_think_seconds: float = 1.8   # largest "thinking" pause — the AI already knows its move instantly,
                                       # this just stops it from feeling like a robot slapping pieces down
+    take_mate_in_one: bool = True    # if any move checkmates right now, play it — never miss a quick win
+    guard_depth: int = 0             # >0: a short engine look-ahead throws out moves that blunder (see ai_player.py)
+    guard_margin: float = 1.0        # a move is a "blunder" if it scores this many pawns worse than the best move
 
 
 # ── Model presets ───────────────────────────────────────────────
@@ -103,6 +105,7 @@ PLAY_STYLE_PRESETS = {
     "balanced": PlayConfig(temperature=0.6, top_k=8),    # a healthy mix of confident and exploratory
     "creative": PlayConfig(temperature=1.1, top_k=25),   # far more willing to try an unusual-looking move
     "deep_think": PlayConfig(temperature=0.6, top_k=8, mcts_simulations=48),  # actually looks ahead before playing (see mcts.py) — slower, but reasons more like a real opponent
+    "guarded": PlayConfig(temperature=0.3, top_k=8, guard_depth=2, guard_margin=0.8),  # the model's taste, but a short engine check vetoes blunders and always takes the fastest mate
 }
 
 

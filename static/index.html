@@ -20,6 +20,7 @@ trained models play each other" work from the same page.
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="board-effects.css" />
 </head>
 <body>
 
@@ -45,6 +46,7 @@ trained models play each other" work from the same page.
           <option value="balanced" selected>Balanced</option>
           <option value="creative">Creative</option>
           <option value="deep_think">Deep Think (slower, looks ahead)</option>
+          <option value="guarded">Guarded (model + blunder check, finishes fast)</option>
         </select>
       </label>
       <label class="control checkbox-control">
@@ -129,6 +131,7 @@ trained models play each other" work from the same page.
   <!-- Capture / check / checkmate pop-ups stack up here -->
   <div class="toast-stack" id="toast-stack"></div>
 
+  <script src="board-effects.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

@@ -43,6 +43,9 @@ class ChessTransformer(nn.Module):
             bos_token_id=cfg.bos_id,
             eos_token_id=cfg.eos_id,
         )
+        # "sdpa" = PyTorch's fused attention: same answer as the plain version,
+        # but much faster and lighter on a GPU. Old checkpoints load unchanged.
+        backbone_settings._attn_implementation = "sdpa"
         self.backbone = GPT2Model(backbone_settings)
 
         # The "which move next" opinion — one score per possible move.
@@ -57,10 +60,13 @@ class ChessTransformer(nn.Module):
             nn.Tanh(),
         )
 
-    def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor = None):
+    def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor = None, value_index: torch.Tensor = None):
         """
         input_ids: whole-number ids for each move played so far, shape (batch, moves_so_far)
         attention_mask: 1 for a real move, 0 for padding, same shape as input_ids
+        value_index: (optional) which position in each game to judge "who's winning" at.
+                     Training picks random positions; when it's left out we judge
+                     the position after the last real move, like before.
 
         Returns:
             policy_logits: raw scores for "what's the next move" at every position, shape (batch, moves_so_far, vocab_size)
@@ -74,7 +80,9 @@ class ChessTransformer(nn.Module):
         # For the value guess we only care about the model's understanding
         # AFTER the last real move — not after any padding — so we look up
         # exactly where each game's last real token sits.
-        if attention_mask is not None:
+        if value_index is not None:
+            last_real_index = value_index
+        elif attention_mask is not None:
             last_real_index = attention_mask.sum(dim=1).long() - 1
         else:
             last_real_index = torch.full(
@@ -94,7 +102,10 @@ class ChessTransformer(nn.Module):
 
 def save_checkpoint(model: ChessTransformer, path: str, extra: dict = None):
     """Saves the model's learned numbers (weights) plus its config to a single file."""
-    payload = {"model_state": model.state_dict(), "config": model.cfg.__dict__}
+    model = getattr(model, "_orig_mod", model)  # a torch.compile'd model keeps the real one inside
+    # Copy every number to normal CPU memory first, so files saved on a GPU or TPU open anywhere.
+    state = {name: tensor.detach().cpu() for name, tensor in model.state_dict().items()}
+    payload = {"model_state": state, "config": dict(model.cfg.__dict__)}
     if extra:
         payload.update(extra)
     torch.save(payload, path)

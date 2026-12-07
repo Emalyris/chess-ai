@@ -12,6 +12,12 @@
 #   python benchmark.py
 #   python benchmark.py --games-per-pairing 6 --max-plies 120
 #   python benchmark.py --style creative
+#   python benchmark.py --vs-engine --style guarded      (each model vs the engine only — much faster)
+#   python benchmark.py --vs-engine --models chess_model_strong.pt
+#
+# Besides wins/draws/losses it reports HOW FAST each player wins:
+# the average number of plies (half-moves) per win, and how many wins
+# were real checkmates. Fewer plies per win = a sharper finisher.
 # ─────────────────────────────────────────────────────────────────
 
 import argparse
@@ -29,7 +35,7 @@ from rich.console import Console
 from rich.progress import Progress, BarColumn, TextColumn, TimeRemainingColumn
 from rich.table import Table
 
-from config import PATHS, get_device, get_play_style
+from config import PATHS, PLAY_STYLE_PRESETS, get_device, get_play_style
 from vocab import MoveVocab
 from model import load_checkpoint
 from ai_player import model_choose_move
@@ -42,8 +48,11 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Benchmark every chess player you have against every other one.")
     parser.add_argument("--games-per-pairing", type=int, default=4, help="Games played between each pair of players (split evenly by color).")
     parser.add_argument("--max-plies", type=int, default=120, help="Adjudicate a game as a draw if it runs on this long without a natural result.")
-    parser.add_argument("--style", type=str, default="balanced", choices=["solid", "balanced", "creative", "deep_think"], help="Play style applied to every neural-network player.")
+    parser.add_argument("--style", type=str, default="balanced", choices=list(PLAY_STYLE_PRESETS.keys()), help="Play style applied to every neural-network player.")
     parser.add_argument("--no-engine", action="store_true", help="Skip the built-in practice engine and only compare your trained models.")
+    parser.add_argument("--vs-engine", action="store_true", help="Only play each model against the engine (skips model-vs-model games).")
+    parser.add_argument("--models", nargs="+", default=None, help="Only these checkpoint filenames (default: every .pt in models/).")
+    parser.add_argument("--engine-depth", type=int, default=2, help="How deep the practice engine searches (2 = the app's opponent).")
     return parser.parse_args()
 
 
@@ -54,25 +63,28 @@ def player_label(player_id: str) -> str:
     return player_id.replace(".pt", "").replace("chess_model_", "").replace("_", " ").title()
 
 
-def discover_players(include_engine: bool):
-    checkpoints = sorted(os.path.basename(p) for p in glob.glob(os.path.join(PATHS.models_dir, "*.pt")))
+def discover_players(include_engine: bool, only_models=None):
+    checkpoints = sorted(os.path.basename(p) for p in glob.glob(os.path.join(PATHS.models_dir, "*.pt"))
+                         if os.path.basename(p) != "game_cache.pt")  # the training cache is data, not a player
+    if only_models:
+        checkpoints = [c for c in checkpoints if c in only_models]
     players = list(checkpoints)
     if include_engine:
         players.append("engine")
     return players
 
 
-def pick_move(player_id: str, board: chess.Board, vocab, device, style, model_cache: dict):
+def pick_move(player_id: str, board: chess.Board, vocab, device, style, model_cache: dict, engine_depth: int = 2):
     """Asks whichever kind of player this is for its next move."""
     if player_id == "engine":
-        return engine.choose_best_move(board, depth=2)
+        return engine.choose_best_move(board, depth=engine_depth)
     if player_id not in model_cache:
         model_cache[player_id] = load_checkpoint(os.path.join(PATHS.models_dir, player_id), device)
         model_cache[player_id].eval()
     return model_choose_move(model_cache[player_id], vocab, board, device, play_style=style)
 
 
-def stream_tournament(players, vocab, device, style_name, games_per_pairing, max_plies):
+def stream_tournament(players, vocab, device, style_name, games_per_pairing, max_plies, pairings=None, engine_depth=2):
     """
     The actual tournament logic, written as a generator that reports
     progress as it happens: every move, every finished game, and a
@@ -83,8 +95,8 @@ def stream_tournament(players, vocab, device, style_name, games_per_pairing, max
     """
     style = get_play_style(style_name)
     model_cache = {}
-    stats = {p: {"wins": 0, "draws": 0, "losses": 0, "games": 0} for p in players}
-    pairings = list(itertools.combinations(players, 2))
+    stats = {p: {"wins": 0, "draws": 0, "losses": 0, "games": 0, "win_plies": 0, "mates": 0} for p in players}
+    pairings = pairings or list(itertools.combinations(players, 2))
     total_games = len(pairings) * games_per_pairing
 
     yield "tournament_start", {"players": [player_label(p) for p in players], "total_games": total_games}
@@ -105,12 +117,13 @@ def stream_tournament(players, vocab, device, style_name, games_per_pairing, max
                 if board.is_game_over(claim_draw=True):
                     break
                 mover_id = white_id if board.turn == chess.WHITE else black_id
-                move = pick_move(mover_id, board, vocab, device, style, model_cache)
+                move = pick_move(mover_id, board, vocab, device, style, model_cache, engine_depth)
                 san = board.san(move)
                 board.push(move)
                 yield "move", {
                     "game_index": game_index, "san": san, "fen": board.fen(),
                     "mover": player_label(mover_id), "turn": "white" if board.turn == chess.WHITE else "black",
+                    "is_check": board.is_check(), "is_checkmate": board.is_checkmate(),
                 }
 
             if board.is_game_over(claim_draw=True):
@@ -122,12 +135,12 @@ def stream_tournament(players, vocab, device, style_name, games_per_pairing, max
 
             stats[white_id]["games"] += 1
             stats[black_id]["games"] += 1
-            if result == "1-0":
-                stats[white_id]["wins"] += 1
-                stats[black_id]["losses"] += 1
-            elif result == "0-1":
-                stats[black_id]["wins"] += 1
-                stats[white_id]["losses"] += 1
+            if result in ("1-0", "0-1"):
+                winner_id, loser_id = (white_id, black_id) if result == "1-0" else (black_id, white_id)
+                stats[winner_id]["wins"] += 1
+                stats[winner_id]["win_plies"] += len(board.move_stack)
+                stats[winner_id]["mates"] += int(board.is_checkmate())
+                stats[loser_id]["losses"] += 1
             else:
                 stats[white_id]["draws"] += 1
                 stats[black_id]["draws"] += 1
@@ -146,9 +159,9 @@ def stream_tournament(players, vocab, device, style_name, games_per_pairing, max
     yield "tournament_end", {"stats": stats}
 
 
-def run_tournament(players, vocab, device, style_name, games_per_pairing, max_plies):
+def run_tournament(players, vocab, device, style_name, games_per_pairing, max_plies, pairings=None, engine_depth=2):
     """Terminal version: runs the same generator above, drawing a progress bar as it goes."""
-    pairings = list(itertools.combinations(players, 2))
+    pairings = pairings or list(itertools.combinations(players, 2))
     total_games = len(pairings) * games_per_pairing
     console.rule(f"[bold gold1]\u265E  Benchmark Tournament — {len(players)} players, {total_games} games  \u265E")
 
@@ -160,7 +173,8 @@ def run_tournament(players, vocab, device, style_name, games_per_pairing, max_pl
         console=console,
     ) as progress:
         task_id = progress.add_task("Playing games...", total=total_games)
-        for event_type, data in stream_tournament(players, vocab, device, style_name, games_per_pairing, max_plies):
+        for event_type, data in stream_tournament(players, vocab, device, style_name, games_per_pairing, max_plies,
+                                                  pairings=pairings, engine_depth=engine_depth):
             if event_type == "game_end":
                 head_to_head.append((data["white"], data["black"], data["result"], data["reason"]))
                 progress.update(task_id, advance=1, description=f"{data['white']} vs {data['black']} -> {data['result']}")
@@ -178,14 +192,21 @@ def print_results_table(stats: dict):
     table.add_column("Draws", justify="right", style="yellow")
     table.add_column("Losses", justify="right", style="red")
     table.add_column("Score %", justify="right", style="bold gold1")
+    table.add_column("Plies/win", justify="right")
+    table.add_column("Mates", justify="right")
 
     ranked = sorted(stats.items(), key=lambda item: _score_percent(item[1]), reverse=True)
     for player_id, s in ranked:
         table.add_row(
             player_label(player_id), str(s["games"]), str(s["wins"]), str(s["draws"]), str(s["losses"]),
-            f"{_score_percent(s):.1f}%",
+            f"{_score_percent(s):.1f}%", average_plies_per_win(s), str(s.get("mates", 0)),
         )
     console.print(table)
+
+
+def average_plies_per_win(s: dict) -> str:
+    """'42.5' plies per win, or '-' if this player never won. Lower = finishes faster."""
+    return f"{s['win_plies'] / s['wins']:.1f}" if s.get("wins") else "-"
 
 
 def _score_percent(s: dict) -> float:
@@ -232,7 +253,8 @@ def main():
     device = get_device()
     vocab = MoveVocab(PATHS.vocab_file)
 
-    players = discover_players(include_engine=not args.no_engine)
+    players = discover_players(include_engine=not args.no_engine or args.vs_engine, only_models=args.models)
+    pairings = [(p, "engine") for p in players if p != "engine"] if args.vs_engine else None
     if len(players) < 2:
         console.print(
             "[red]Need at least 2 players to benchmark. Train a model (train.py) or drop a checkpoint "
@@ -242,7 +264,8 @@ def main():
 
     console.print(f"Players: {', '.join(player_label(p) for p in players)}")
     start_time = time.time()
-    stats, head_to_head = run_tournament(players, vocab, device, args.style, args.games_per_pairing, args.max_plies)
+    stats, head_to_head = run_tournament(players, vocab, device, args.style, args.games_per_pairing, args.max_plies,
+                                         pairings=pairings, engine_depth=args.engine_depth)
     elapsed = time.time() - start_time
 
     print_results_table(stats)
@@ -257,6 +280,8 @@ def main():
             "style": args.style,
             "games_per_pairing": args.games_per_pairing,
             "max_plies": args.max_plies,
+            "vs_engine": args.vs_engine,
+            "engine_depth": args.engine_depth,
             "stats": stats,
             "head_to_head": [{"white": w, "black": b, "result": r, "reason": reason} for w, b, r, reason in head_to_head],
         }, f, indent=2)
